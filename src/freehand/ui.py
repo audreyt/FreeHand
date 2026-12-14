@@ -66,6 +66,8 @@ COMMAND_GROUPS = [
         "/resume": "switch to an earlier session (ctrl+a: every folder's; ctrl+r renames, ctrl+d deletes)",
         "/rename": "give this session a title",
         "/status": "model, credentials, context and cost of this session",
+        "/ps": "list this session's running background commands",
+        "/stop": "stop a background command by ID (/stop t001_c1)",
         "/quit": "leave (Ctrl-D also works)",
     }),
     ("Model", {
@@ -679,6 +681,8 @@ class Renderer:
             return "Asking a question"
         if self.tool and self.tool[0] == "bash":
             return "Running"
+        if self.phase == "background":
+            return "Waiting for background commands"
         if self.retrying:
             left = math.ceil(self.retry_until - time.time())
             return f"Retrying in {left}s · {self.retrying}" if left > 0 else f"Retrying now · {self.retrying}"
@@ -1005,10 +1009,14 @@ class Renderer:
         self.gap("notice", aside=True)
         self.c.print(self.threaded(Text(clean(text), style=style_)))
 
-    def interrupted(self) -> None:
+    def interrupted(self, background: bool = False) -> None:
         if self.group and self.group.calls and self.group.calls[-1]["result"] is None:
             self.group.calls[-1]["result"] = STOPPED      # its run reads "Ran …", not "Running …", from here on
         self.settle(finished=False)
+        if background:
+            self.tool, self.tool_file, self.retrying, self.phase = None, None, None, "background"
+            self.notice("Interrupted · background commands continue (/ps to list, /stop ID to stop)")
+            return
         t = Text("Interrupted", style="err")
         t.append(" · tell the model what to do instead", style="dim")
         self.close_turn(t)
@@ -1305,7 +1313,8 @@ class Interactive:
     """The input stays at the bottom while the model works in a background thread. Enter while it works sends a
     message for its next step; Esc or Ctrl-C stops the turn; Ctrl-D quits when idle."""
 
-    BUSY_OK = {"/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit", "/vim",
+    BUSY_OK = {"/ps", "/stop", "/help",
+               "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit", "/vim",
                "/mouse"}
 
     def __init__(self, session_dir: Path, cwd: Path, *, console: Console | None = None,
@@ -1399,6 +1408,13 @@ class Interactive:
         self.status_cmd.trigger()
 
     def observe(self, kind: str, data: dict[str, Any]) -> None:
+        if kind == "background_interrupt":
+            self.stopping = False
+            self._said = ""
+            self.wait_stage(cut=True)
+            self.renderer.interrupted(background=True)
+            self.refresh()
+            return
         if kind == "delivered":
             with self.queue_lock:
                 if self.queued:
@@ -1559,7 +1575,7 @@ class Interactive:
     def interrupt(self) -> None:
         if self.busy:
             self.stopping = True
-            self.agent.cancel()
+            self.agent.cancel(keep_background=True)
             self.questions.clear()
             self.refresh()
 
@@ -1832,7 +1848,7 @@ class Interactive:
                 except KeyboardInterrupt:
                     continue
             if self.busy:
-                self.interrupt()
+                self.agent.cancel()
                 if self.worker:
                     self.worker.join(30)
             self.wait_stage(cut=True)
@@ -2718,6 +2734,20 @@ class Interactive:
                      "dim")
         elif cmd == "/fork":
             self.fork()
+        elif cmd == "/ps":
+            if arg:
+                self.say("Usage: /ps", "warn")
+            else:
+                jobs = self.agent.background_jobs()
+                self.say("\n".join(f"{key}  PID {pid}  {command}" for key, pid, command in jobs)
+                         or "No running background commands.")
+        elif cmd == "/stop":
+            if len(arg.split()) != 1:
+                self.say("Usage: /stop ID (see /ps)", "warn")
+            elif self.agent.stop_background(arg):
+                self.say(f"Stopping {arg}.")
+            else:
+                self.say(f"No running background command with ID {arg}. See /ps.", "warn")
         elif cmd == "/status":
             self.status()
         elif cmd == "/context":
