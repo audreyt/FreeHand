@@ -57,7 +57,10 @@ def test_headless_max_turns_stops_background_job_after_reply(tmp_path):
         assert agent.meta["status"] == "stopped_max_turns"
         assert len(srv.requests) == 2
         [result] = [e for e in export.journal(h) if e["kind"] == "tool_result" and e.get("background_id")]
-        assert result["exit_code"] < 0
+        if sys.platform == "win32":
+            assert result["exit_code"] == 1  # kill_tree passes 1 to TerminateJobObject.
+        else:
+            assert result["exit_code"] < 0
     finally:
         srv.close()
 
