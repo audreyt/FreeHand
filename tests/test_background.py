@@ -126,7 +126,10 @@ def test_invalid_background_does_not_start_command(tmp_path, value):
 
 
 def test_terminal_interrupt_keeps_jobs_and_wakes_for_each_result(tmp_path):
-    first = "trap 'echo released > cleanup' EXIT; echo $$ > pid; until test -f ready; do sleep 0.05; done; echo first"
+    # Git Bash's $$ is an MSYS process ID, not the Windows PID reported by Popen.
+    shell_pid = "cat /proc/$$/winpid" if sys.platform == "win32" else "echo $$"
+    first = (f"trap 'echo released > cleanup' EXIT; {shell_pid} > pid; "
+             "until test -f ready; do sleep 0.05; done; echo first")
     second = "touch second; sleep 30"
     srv = FakeResponses([
         [call("bash", 1, command=first, background=True),
