@@ -421,6 +421,9 @@ class FreehandMCPServer:
         if not isinstance(tool, str) or not isinstance(args, dict):
             return None
         cid = call.get("toolCallId")
+        spec = self.tool_specs.get(tool)
+        if spec is None or _validate_tool_args(spec, args):
+            return None
         try:
             consistent = _canonical(bags[0]) == _canonical(bags[-1])
             signature = (tool, _canonical(args))
