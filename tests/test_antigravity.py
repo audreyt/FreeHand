@@ -12,7 +12,7 @@ import urllib.request
 
 import pytest
 
-from freehand import agy_bridge, cli, connections, session, ui
+from freehand import acp_bridge as agy_bridge, cli, connections, session, ui
 from freehand.runtime import agy, copilot, providers
 
 PNG_1X1 = base64.b64decode(

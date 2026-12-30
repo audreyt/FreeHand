@@ -264,6 +264,21 @@ def login_copilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def login_vibe(default: bool) -> int:
+    """Verify the existing CLI session without collecting or copying credentials."""
+    from freehand import session
+    from freehand.runtime import vibe, copilot
+    try:
+        models = vibe.models()
+    except copilot.CopilotError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"Mistral Vibe verified ({len(models)} models).")
+    if default:
+        session.set_default_provider(providers.MISTRAL_VIBE)
+    return 0
+
+
 def login_antigravity(default: bool) -> int:
     """Verify the existing `agy login` session. Never ask for a token or start an alternative OAuth flow."""
     from freehand import session
@@ -295,6 +310,11 @@ def login_claude(default: bool) -> int:
 
 
 def cmd_login(args: argparse.Namespace) -> int:
+    if args.service == providers.MISTRAL_VIBE:
+        if args.key_env:
+            print("Use `vibe-acp --setup` instead of an API key.", file=sys.stderr)
+            return 2
+        return login_vibe(args.default)
     if args.service == providers.ANTIGRAVITY:
         if args.key_env:
             print("Google Antigravity uses `agy login`, not an API key.", file=sys.stderr)
@@ -420,9 +440,9 @@ def cmd_models(args: argparse.Namespace) -> int:
         return 0
     settings, gw = session.load_settings(), None if args.provider else session.gateway()
     name = args.provider or settings.get("provider") or providers.RESPONSES
-    if name in (providers.ANTIGRAVITY, providers.CLAUDE_AGENT):
-        from freehand.runtime import agy, claude, copilot
-        adapter = agy if name == providers.ANTIGRAVITY else claude
+    if name in (providers.ANTIGRAVITY, providers.MISTRAL_VIBE, providers.CLAUDE_AGENT):
+        from freehand.runtime import agy, claude, copilot, vibe
+        adapter = {providers.ANTIGRAVITY: agy, providers.MISTRAL_VIBE: vibe, providers.CLAUDE_AGENT: claude}[name]
         try:
             for model in adapter.models():
                 print(model)
@@ -557,6 +577,9 @@ def cmd_check(args: argparse.Namespace) -> int:
             if prov_name == providers.ANTIGRAVITY:
                 from freehand.runtime import agy
                 listed = [{"slug": name} for name in agy.models()]
+            elif prov_name == providers.MISTRAL_VIBE:
+                from freehand.runtime import vibe
+                listed = [{"slug": name} for name in vibe.models()]
             elif prov_name == providers.CLAUDE_AGENT:
                 from freehand.runtime import claude
                 listed = [{"slug": name} for name in claude.models()]
@@ -1439,7 +1462,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command")
     p = sub.add_parser("login", help="Continue with ChatGPT (your ChatGPT plan), or save an API key: "
                                      "`login openai`, `login anthropic`, or sign in with `login copilot`")
-    p.add_argument("service", nargs="?", default="chatgpt", choices=["chatgpt", "copilot", providers.ANTIGRAVITY,
+    p.add_argument("service", nargs="?", default="chatgpt", choices=["chatgpt", "copilot", providers.ANTIGRAVITY, providers.MISTRAL_VIBE,
                                                                      providers.CLAUDE_AGENT,
                                                                      *KEY_SERVICES,
                                                                      *GOOGLE_SERVICES],

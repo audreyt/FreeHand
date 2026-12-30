@@ -240,7 +240,7 @@ def key_text(env: str) -> str:
         env and providers.api_key(env) else ""
 
 
-PLAN_SERVICES = ("ChatGPT plan", "GitHub Copilot", "Google Antigravity", "Claude Code")
+PLAN_SERVICES = ("ChatGPT plan", "GitHub Copilot", "Google Antigravity", "Claude Code", "Mistral Vibe")
 
 
 def service_text(cfg: dict[str, Any], kind: str = "") -> str:
@@ -252,6 +252,8 @@ def service_text(cfg: dict[str, Any], kind: str = "") -> str:
         own = str(getattr(providers.get(provider), "api_base", "") or "").rstrip("/")
     except Exception:  # noqa: BLE001  a provider this version does not know
         own = ""
+    if provider == providers.MISTRAL_VIBE:
+        return "Mistral Vibe"
     if provider == providers.ANTIGRAVITY:
         return "Google Antigravity"
     if provider == providers.CLAUDE_AGENT:
@@ -291,6 +293,8 @@ def plan_text(agent: Agent) -> str:
         key = key_text(env)
         return (f"Anthropic API{via} · {key}" if key else f"Anthropic API · {unnamed}" if unnamed
                 else "Anthropic API · no key: freehand login anthropic")
+    if provider == providers.MISTRAL_VIBE:
+        return "Mistral Vibe (ACP)"
     if provider == providers.ANTIGRAVITY:
         return "Google Antigravity subscription (agy ACP)"
     if provider == providers.CLAUDE_AGENT:
@@ -3282,7 +3286,8 @@ class Interactive:
                 ("Another service: OpenRouter, DeepSeek, Gemini…", "paste its API key; or a gateway or local server"),
                 ("Continue with GitHub Copilot", "your Copilot subscription; requires the optional official SDK"),
                 ("Use Google Antigravity", "verify an existing `agy login` and use for new sessions"),
-                ("Use Claude Code subscription", "verify an existing `claude auth login` and use for new sessions")]
+                ("Use Claude Code subscription", "verify an existing `claude auth login` and use for new sessions"),
+                ("Use Mistral Vibe", "verify an existing `vibe-acp --setup` and use for new sessions")]
         pick = self.select("Set up Freehand" if missing else "Sign in", rows, filterable=False,
                            subtitle=("Nothing to sign requests with yet. " if missing else "")
                            + "Pick how the model is reached; /login brings this list back.")
@@ -3311,6 +3316,9 @@ class Interactive:
                 return not missing
         elif pick == 6:
             if cli.login_claude(default=True):
+                return not missing
+        elif pick == 7:
+            if cli.login_vibe(default=True):
                 return not missing
         elif pick == 4:
             import argparse
@@ -3964,6 +3972,9 @@ def warm_models(cfg: dict[str, Any]) -> None:
 
 def _fetch_models(cfg: dict[str, Any]) -> list[str]:
     provider = str(cfg.get("provider") or "openai-responses")
+    if provider == providers.MISTRAL_VIBE:
+        from freehand.runtime import vibe
+        return vibe.models()
     if provider == providers.ANTIGRAVITY:
         from freehand.runtime import agy
         return agy.models()

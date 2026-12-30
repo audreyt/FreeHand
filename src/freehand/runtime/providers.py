@@ -50,6 +50,7 @@ except ImportError:                    # run as a script (container mode)
 
 COPILOT = "copilot"
 ANTIGRAVITY = "antigravity"
+MISTRAL_VIBE = "mistral-vibe"
 CLAUDE_AGENT = "claude-agent"
 RESPONSES, ANTHROPIC, CHAT = "openai-responses", "anthropic", "openai-chat"
 
@@ -1983,11 +1984,9 @@ class Copilot(Chat):
             agent._resp = None
 
 
-class Antigravity(Chat):
-    """Editable Chat history backed by Google Antigravity CLI (`agy acp`) with Freehand-owned MCP tools."""
+class ACPChat(Chat):
+    """Editable Chat history backed by an ACP agent with Freehand-owned MCP tools."""
 
-    name = ANTIGRAVITY
-    api_base = "https://antigravity.google"
     api_key_env = None
 
     def __init__(self) -> None:
@@ -1999,21 +1998,21 @@ class Antigravity(Chat):
 
     def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
         try:
-            from . import agy, copilot
+            from . import agy, copilot, vibe
         except ImportError:
-            import agy
-            import copilot
+            import agy, copilot, vibe
+        adapter = vibe if self.name == MISTRAL_VIBE else agy
         cfg = agent.cfg
-        if not agy.valid(cfg):
-            raise HTTPStatusError(400, agy.CONFIG_ERROR)
+        if not adapter.valid(cfg):
+            raise HTTPStatusError(400, adapter.CONFIG_ERROR)
         if self.bridge is None:
-            self.bridge = agy.Bridge()
+            self.bridge = adapter.Bridge()
         body = {"model": cfg["model"], "prompt": agent.prompt, "items": imagefiles.outgoing(agent, self.name),
                 "tools": agent.tools, "effort": cfg.get("reasoning_effort")}
         if cfg.get("max_output_tokens"):
             body["max_output_tokens"] = cfg["max_output_tokens"]
         agent.sending(body, "items")
-        agent._last_transport = "antigravity-acp"
+        agent._last_transport = self.name + "-acp"
         # The bridge polls _check_cancel and can interrupt the ACP turn without closing its warm subprocess.
 
         def notify(message: dict[str, Any]) -> None:
@@ -2039,6 +2038,16 @@ class Antigravity(Chat):
             agent._check_cancel()
             # The request layer already retries 5xx. Only upstream advice should trigger a second retry budget.
             raise HTTPStatusError(exc.status, str(exc)) from None
+
+
+class Antigravity(ACPChat):
+    name = ANTIGRAVITY
+    api_base = "https://antigravity.google"
+
+
+class MistralVibe(ACPChat):
+    name = MISTRAL_VIBE
+    api_base = "https://vibe.mistral.ai"
 
 
 class ClaudeAgent(Chat):
@@ -2092,11 +2101,11 @@ class ClaudeAgent(Chat):
 
 
 PROVIDERS = {RESPONSES: Responses, CHAT: Chat, ANTHROPIC: Anthropic, COPILOT: Copilot,
-             ANTIGRAVITY: Antigravity, CLAUDE_AGENT: ClaudeAgent}
+             ANTIGRAVITY: Antigravity, MISTRAL_VIBE: MistralVibe, CLAUDE_AGENT: ClaudeAgent}
 
 
 # ---- switching APIs mid-session (/model across Responses, Anthropic Messages and Chat Completions) ----------------- #
-FORMAT_NAMES = {ANTIGRAVITY: "Google Antigravity", CLAUDE_AGENT: "Claude Agent",
+FORMAT_NAMES = {MISTRAL_VIBE: "Mistral Vibe", ANTIGRAVITY: "Google Antigravity", CLAUDE_AGENT: "Claude Agent",
                 RESPONSES: "OpenAI Responses",
                 ANTHROPIC: "Anthropic Messages", CHAT: "Chat Completions"}
 _OTHER_URL_IMAGE = "[harness] an image that was not inline data was left out when the transcript changed format"
@@ -2310,10 +2319,10 @@ def convert(items: list[dict[str, Any]], src: str, dst: str) -> list[dict[str, A
     if src == dst and src in PROVIDERS:
         return items
     to_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_responses,
-               CHAT: chat_to_responses, COPILOT: chat_to_responses, ANTIGRAVITY: chat_to_responses,
+               CHAT: chat_to_responses, COPILOT: chat_to_responses, ANTIGRAVITY: chat_to_responses, MISTRAL_VIBE: chat_to_responses,
                CLAUDE_AGENT: chat_to_responses}.get(src)
     from_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_anthropic,
-                 CHAT: responses_to_chat, COPILOT: responses_to_chat, ANTIGRAVITY: responses_to_chat,
+                 CHAT: responses_to_chat, COPILOT: responses_to_chat, ANTIGRAVITY: responses_to_chat, MISTRAL_VIBE: responses_to_chat,
                  CLAUDE_AGENT: responses_to_chat}.get(dst)
     return from_resp(to_resp(items)) if to_resp and from_resp else None
 
