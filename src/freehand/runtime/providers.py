@@ -2011,6 +2011,8 @@ class ACPChat(Chat):
                 "tools": agent.tools, "effort": cfg.get("reasoning_effort")}
         if cfg.get("max_output_tokens"):
             body["max_output_tokens"] = cfg["max_output_tokens"]
+        # An append-only history edit can look exactly like user steering to the ACP adapter.
+        body["transcript_edits"] = getattr(agent, "meta", {}).get("transcript_edits", 0)
         agent.sending(body, "items")
         agent._last_transport = self.name + "-acp"
         # The bridge polls _check_cancel and can interrupt the ACP turn without closing its warm subprocess.
@@ -2023,7 +2025,8 @@ class ACPChat(Chat):
             result = self.bridge.request("call", body, timeout=response_timeout(agent), notify=notify,
                                          check=agent._check_cancel)
             agent._on_stream("response.output_item.done", {})
-            agent._on_stream("response.completed", {})
+            final = "response.incomplete" if result.get("status") == "incomplete" else "response.completed"
+            agent._on_stream(final, {})
             u = result.get("usage") or {}
             read = int(u.get("cache_read_input_tokens") or 0)
             written = int(u.get("cache_creation_input_tokens") or 0)

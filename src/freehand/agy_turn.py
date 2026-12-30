@@ -167,6 +167,192 @@ def _f7(p0):
     return _check(v0, 'Nat')
 
 
+def _f8(p0, p1, p2):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    _check(p2, 'Bool')
+    if p0:
+        if not p1:
+            if p2:
+                v2 = 3
+            elif not p2:
+                v2 = 1
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v1 = v2
+        elif True:
+            if p2:
+                v3 = 3
+            elif True:
+                v3 = 0
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v1 = v3
+        else:
+            raise _b.ValueError('unmatched pattern')
+        v0 = v1
+    elif not p0:
+        if p1:
+            if p2:
+                v5 = 3
+            elif not p2:
+                v5 = 2
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v4 = v5
+        elif True:
+            if p2:
+                v6 = 3
+            elif True:
+                v6 = 0
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v4 = v6
+        else:
+            raise _b.ValueError('unmatched pattern')
+        v0 = v4
+    else:
+        raise _b.ValueError('unmatched pattern')
+    return _check(v0, 'Nat')
+
+
+def _f9(p0, p1, p2, p3):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    _check(p2, 'Bool')
+    _check(p3, 'Bool')
+    if not p0:
+        if p3:
+            v1 = 3
+        elif not p3:
+            v1 = 0
+        else:
+            raise _b.ValueError('unmatched pattern')
+        v0 = v1
+    elif p0:
+        if not p1:
+            if p3:
+                v3 = 3
+            elif not p3:
+                v3 = 0
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v2 = v3
+        elif p1:
+            if p2:
+                if p3:
+                    v5 = 3
+                elif not p3:
+                    v5 = 2
+                else:
+                    raise _b.ValueError('unmatched pattern')
+                v4 = v5
+            elif not p2:
+                if p3:
+                    v6 = 3
+                elif not p3:
+                    v6 = 1
+                else:
+                    raise _b.ValueError('unmatched pattern')
+                v4 = v6
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v2 = v4
+        else:
+            raise _b.ValueError('unmatched pattern')
+        v0 = v2
+    else:
+        raise _b.ValueError('unmatched pattern')
+    return _check(v0, 'Nat')
+
+
+def _f10(p0, p1, p2, p3):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    _check(p2, 'Bool')
+    _check(p3, 'Bool')
+    v0 = not p3
+    v1 = p2 and v0
+    v2 = p1 and v1
+    v3 = p0 and v2
+    return _check(v3, 'Bool')
+
+
+def _f11(p0, p1, p2, p3, p4):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    _check(p2, 'Bool')
+    _check(p3, 'Bool')
+    _check(p4, 'Bool')
+    if not p0:
+        if not p1:
+            if not p2:
+                v2 = 0
+            elif p2:
+                v2 = 0
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v1 = v2
+        elif p1:
+            v1 = 1
+        else:
+            raise _b.ValueError('unmatched pattern')
+        v0 = v1
+    elif p0:
+        if not p1:
+            if not p2:
+                if not p3:
+                    v5 = 0
+                elif p3:
+                    if p4:
+                        v6 = 0
+                    elif not p4:
+                        v6 = 0
+                    else:
+                        raise _b.ValueError('unmatched pattern')
+                    v5 = v6
+                else:
+                    raise _b.ValueError('unmatched pattern')
+                v4 = v5
+            elif True:
+                if not p3:
+                    v7 = 1
+                elif p3:
+                    if p4:
+                        v8 = 2
+                    elif not p4:
+                        v8 = 0
+                    else:
+                        raise _b.ValueError('unmatched pattern')
+                    v7 = v8
+                else:
+                    raise _b.ValueError('unmatched pattern')
+                v4 = v7
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v3 = v4
+        elif True:
+            if not p3:
+                v9 = 1
+            elif p3:
+                if p4:
+                    v10 = 2
+                elif not p4:
+                    v10 = 0
+                else:
+                    raise _b.ValueError('unmatched pattern')
+                v9 = v10
+            else:
+                raise _b.ValueError('unmatched pattern')
+            v3 = v9
+        else:
+            raise _b.ValueError('unmatched pattern')
+        v0 = v3
+    else:
+        raise _b.ValueError('unmatched pattern')
+    return _check(v0, 'Nat')
+
+
 FUNCTIONS = {
     "route": _f0,
     "plan": _f1,
@@ -176,6 +362,10 @@ FUNCTIONS = {
     "claim": _f5,
     "merge": _f6,
     "cap": _f7,
+    "stop": _f8,
+    "settle": _f9,
+    "eager": _f10,
+    "direct": _f11,
 }
 for _name, _function in FUNCTIONS.items():
     if (_name.isascii() and _name.isidentifier() and not _name.startswith('_')

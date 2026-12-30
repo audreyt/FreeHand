@@ -11,6 +11,10 @@ from freehand.runtime import vibe
 class Tools(acp.FreehandMCPServer):
     scoped = True
 
+    def eager_enabled(self):
+        # Vibe uses correlated tool events, not Antigravity's direct request metadata.
+        return False
+
     def begin_turn(self, session_id):
         super().begin_turn(session_id)
         self.events = {}
