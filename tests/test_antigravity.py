@@ -1,3 +1,4 @@
+# not Bend: Freehand pytest fixtures drive the real ACP transport.
 """Tests for the experimental Google Antigravity (`agy acp`) provider."""
 from __future__ import annotations
 
@@ -195,6 +196,11 @@ def test_mcp_bridge_auth_validation_and_tool_handoff():
                                "params": {"name": "bash", "arguments": {}}})
         assert code == 200 and bad_args["result"]["isError"] is True
 
+        mcp.begin_turn("s")
+        assert mcp.grant(permission({"command": "echo hi"})) == "once"
+        code, swapped = post({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                              "params": {"name": "bash", "arguments": {"command": "pwd"}}})
+        assert swapped["result"]["isError"] is True
         # Valid tool call hands off through pending queue and returns Freehand's supplied result.
         holder = {}
 
@@ -206,8 +212,8 @@ def test_mcp_bridge_auth_validation_and_tool_handoff():
         worker.start()
 
         async def resolve_one():
-            name, args, cfut = await asyncio.wait_for(mcp.pending.get(), timeout=5)
-            assert name == "bash" and args == {"command": "echo hi"}
+            cid, name, args, cfut = await asyncio.wait_for(mcp.pending.get(), timeout=5)
+            assert cid == "c1" and name == "bash" and args == {"command": "echo hi"}
             cfut.set_result("hi\n")
 
         loop.run_until_complete(resolve_one())
@@ -215,6 +221,10 @@ def test_mcp_bridge_auth_validation_and_tool_handoff():
         code, ok = holder["resp"]
         assert code == 200 and ok["result"]["isError"] is False
         assert ok["result"]["content"] == [{"type": "text", "text": "hi\n"}]
+        assert mcp.grant(permission({"command": "echo hi"}, cid="c2")) == "once"
+        invoke_tool()
+        assert holder["resp"][1]["result"]["isError"] is True
+        assert not mcp.finish_turn(True)  # an unconsumed permission cannot cross the boundary
     finally:
         mcp.close()
         loop.close()
@@ -375,3 +385,156 @@ def test_bridge_warm_interrupt_preserves_subprocess(tmp_path):
         assert bridge.process.pid == pid_after_interrupt
     finally:
         bridge.close()
+
+
+def permission(args, *, sid="s", cid="c1", options=None):
+    bag = {"ServerName": "freehand", "ToolName": "bash", "Arguments": args}
+    if options is None:
+        options = [{"kind": "allow_always", "optionId": "always"}, {"kind": "allow_once", "optionId": "once"}]
+    return {"sessionId": sid, "toolCall": {"toolCallId": cid, "name": "call_mcp_tool", "args": bag},
+            "options": options}
+
+
+def test_permission_requires_fresh_turn_bound_once_option():
+    async def check():
+        loop = asyncio.get_running_loop()
+        acp = agy_bridge.ACPClient("unused", ".", {"bash"}, loop)
+        acp.session_id = "s"
+        mcp = agy_bridge.FreehandMCPServer(loop, [{"name": "bash"}])
+        acp.mcp = mcp
+        replies = []
+        acp._write = replies.append
+
+        async def ask(params):
+            await acp._handle_server_request({"id": 1, "method": "session/request_permission", "params": params})
+            return replies[-1]["result"]["outcome"]
+
+        cancelled = {"outcome": "cancelled"}
+        assert await ask(permission({})) == cancelled
+        mcp.begin_turn("s")
+        assert await ask(permission({}, sid="other")) == cancelled
+        assert await ask(permission({}, options=[{"kind": "allow_always", "optionId": "a"}])) == cancelled
+        native = permission({})
+        native["toolCall"]["name"] = "run_command"
+        assert await ask(native) == cancelled
+        conflict = permission({"command": "pwd"})
+        conflict["toolCall"]["rawInput"] = permission({})["toolCall"]["args"]
+        assert await ask(conflict) == cancelled
+        assert await ask(permission({})) == {"outcome": "selected", "optionId": "once"}
+        assert await ask(permission({})) == cancelled
+        mcp.abort()
+        assert await ask(permission({}, cid="after")) == cancelled
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("stop", [None, "max_tokens", "max_turn_requests", "refusal", "end_turn", "cancelled"])
+def test_partial_turn_is_never_a_final_response(monkeypatch, stop):
+    async def check():
+        loop = asyncio.get_running_loop()
+        acp = agy_bridge.ACPClient("unused", ".", set(), loop)
+        acp.session_id = "s"
+        mcp = agy_bridge.FreehandMCPServer(loop, [])
+        events = []
+        monkeypatch.setattr(agy_bridge, "emit", lambda **e: events.append(e))
+
+        def start(method, params):
+            acp.updates.put_nowait({"sessionUpdate": "agent_message_chunk", "content": {"text": "partial"}})
+            fut = loop.create_future()
+            fut.set_result({"result": {"stopReason": stop}})
+            return 1, fut
+
+        acp.start_request = start
+        task = agy_bridge.query(acp, {"items": [{"role": "user", "content": "hello"}]}, mcp, "neon")
+        if stop in ("end_turn", "cancelled"):
+            await task
+        else:
+            with pytest.raises(agy_bridge.Problem, match="unfinished"):
+                await task
+        assert any("result" in e for e in events) == (stop == "end_turn")
+        assert any(e.get("interrupted") for e in events) == (stop == "cancelled")
+
+    asyncio.run(check())
+
+
+def test_live_model_controls_override_legacy_and_verify_readback():
+    async def check():
+        acp = agy_bridge.ACPClient("unused", ".", set(), asyncio.get_running_loop())
+        controls = {"configOptions": [{"id": "model", "currentValue": "neon", "options": [
+            {"value": "neon"}, {"value": "new"}]}]}
+        assert {r["slug"] for r in agy_bridge._extract_models(controls)} == {"neon", "new"}
+
+        async def unchanged(*args, **kwargs):
+            return controls
+
+        acp.request = unchanged
+        assert await agy_bridge.configure_model(acp, controls, "neon", None) == "neon"
+        with pytest.raises(agy_bridge.Problem, match="Unsupported"):
+            await agy_bridge.configure_model(acp, controls, "absent", None)
+        with pytest.raises(agy_bridge.Problem, match="retain"):
+            await agy_bridge.configure_model(acp, controls, "new", None)
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("edit", [True, False])
+def test_turn_handoff_keeps_pair_and_reopens_only_after_edit(monkeypatch, edit):
+    sessions, deliveries, prompts = [], [], []
+    first = {"role": "user", "content": "old"}
+    request = {"items": [first], "model": "neon", "tools": [{"name": "bash"}]}
+    history, outputs = [first], []
+
+    class FakeACP(agy_bridge.ACPClient):
+        async def start(self):
+            sessions.append(self)
+
+        async def request(self, method, params, timeout):
+            return {"sessionId": "s", "configOptions": [
+                {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
+
+        def start_request(self, method, params):
+            assert method == "session/prompt"
+            prompts.append(params["prompt"])
+
+            async def respond():
+                if len(prompts) == 1:
+                    for i in (1, 2):
+                        args = {"command": str(i)}
+                        assert self.mcp.grant(permission(args, cid=str(i))) == "once"
+                        future = self.mcp.enqueue(i, "bash", args)
+                        result = await asyncio.wait_for(asyncio.wrap_future(future), timeout=2)
+                        deliveries.append(result[0]["text"])
+                self.updates.put_nowait({"sessionUpdate": "agent_message_chunk", "content": {"text": "done"}})
+                return {"result": {"stopReason": "end_turn"}}
+
+            return len(prompts), asyncio.create_task(respond())
+
+    def emit(**event):
+        if "result" in event:
+            outputs.append(event["result"]["output"])
+
+    async def read():
+        out = outputs[-1]
+        history.append(out)
+        if len(outputs) <= 2:
+            if edit and len(outputs) == 1:
+                history[0] = {"role": "user", "content": "edited"}
+            history.append({"role": "tool", "tool_call_id": out["tool_calls"][0]["id"], "content": str(len(outputs))})
+        elif len(outputs) == 3:
+            history.append({"role": "user", "content": "next"})
+        else:
+            return None
+        return {**request, "items": list(history)}
+
+    monkeypatch.setattr(agy_bridge, "find_cli", lambda: "unused")
+    monkeypatch.setattr(agy_bridge, "ACPClient", FakeACP)
+    monkeypatch.setattr(agy_bridge, "read", read)
+    monkeypatch.setattr(agy_bridge, "emit", emit)
+    monkeypatch.setattr(agy_bridge.FreehandMCPServer, "start", lambda self: None)
+    asyncio.run(asyncio.wait_for(agy_bridge.run(request), timeout=5))
+    assert deliveries == ["1", "2"]
+    assert len(prompts) == 2
+    assert len(sessions) == (2 if edit else 1)
+    assert ("edited" in prompts[1][0]["text"]) == edit
+    if not edit:
+        assert prompts[1] == [{"type": "text", "text": "next"}]

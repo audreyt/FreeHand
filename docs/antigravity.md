@@ -35,3 +35,19 @@ Tool results, harness status notes, and follow-up messages reuse the warm ACP se
 tools, model, prompt, and effort match. A transcript edit, model change, or expired worker triggers a clean replay.
 Inline PNG, JPEG, WebP, and GIF images are passed as ACP image blocks; remote image URLs are rejected. Freehand
 still saves its own session history and traces.
+
+The bridge accepts one `allow_once` for a declared tool in the active session. It matches the MCP arguments
+before delivering the call, and consumes both the permission and the delivery ID. A tool can edit earlier history
+without losing its own call/result pair. That turn finishes in the existing session; the next user message starts a
+new one using the edited snapshot. A missing or truncated stop reason cannot complete a turn.
+
+`src/freehand/agy_turn.py` is standalone Python 3.9 code. To regenerate it, use the
+[turn definitions](https://github.com/audreyt/senpi-antigravity-acp/tree/0b2ce088d1582e211bc87fe4dbf6d29d8d8456a2/turn)
+and [b2r](https://github.com/audreyt/bend2rattle/tree/0df6ebe779dad8a67a7754d0d6b596a41dd30b36) after `b2r setup`:
+
+```sh
+b2r --structural --python --read-back --require-core --kernel turn/kernel.bend --out out/agy
+cmp out/agy/python/kernel.py /path/to/FreeHand/src/freehand/agy_turn.py
+```
+
+Neither tool is used at runtime. The proofs concern the Bend functions, not the transport or generated Python.
