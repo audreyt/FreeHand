@@ -1,5 +1,5 @@
 # not Bend: Freehand owns ACP framing, MCP delivery and transcript IO. agy_turn is generated.
-"""One Google Antigravity ACP session can span several Freehand calls. No API key or external SDK required."""
+"""Shared ACP lifecycle, MCP transport and editable history. Default dialect: Google Antigravity."""
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +18,7 @@ import threading
 import time
 import traceback
 
-from . import agy_turn as turn
+from . import acp_binding, agy_turn as turn
 
 
 INTERRUPTED = object()
@@ -75,7 +75,7 @@ def log_exception(exc: BaseException) -> None:
         frames = [f"{Path(f.filename).name}:{f.lineno} in {f.name}"
                   for f in traceback.extract_tb(exc.__traceback__)[-8:]]
         entry = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {type(exc).__name__} | {' -> '.join(frames)}\n"
-        log_path = home / "agy-bridge.log"
+        log_path = home / "acp-bridge.log"
         fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(entry)
@@ -380,6 +380,8 @@ def _canonical(value: object) -> str:
 class FreehandMCPServer:
     """Loopback-only Streamable HTTP MCP server bridging `agy acp` tool calls to Freehand."""
 
+    scoped = False
+
     def __init__(self, loop: asyncio.AbstractEventLoop, tool_specs: list[dict], control: _Control | None = None):
         self.loop = loop
         self.tool_specs = {spec["name"]: spec for spec in tool_specs}
@@ -394,10 +396,21 @@ class FreehandMCPServer:
         self._grants: dict[str, tuple[str, str]] = {}
         self._calls: set[str] = set()
         self._deliveries: set = set()
+        self._scopes: set[str] = set()
+
+    def new_scope(self):
+        if self.scoped:
+            with self._lock:
+                scope = secrets.token_hex(20)
+                self._scopes.add(scope)
+                return scope
 
     def begin_turn(self, session_id: str) -> None:
         with self._lock:
             self._session = session_id
+
+    def observe(self, event):
+        pass
 
     def grant(self, params: dict) -> str | None:
         call = params.get("toolCall")
@@ -437,7 +450,7 @@ class FreehandMCPServer:
             self._grants[cid] = signature
             return option
 
-    def enqueue(self, mid, name: str, args: dict) -> concurrent.futures.Future | None:
+    def enqueue(self, mid, name: str, args: dict, scope=None) -> concurrent.futures.Future | None:
         if type(mid) not in (str, int):
             return None
         try:
@@ -447,10 +460,12 @@ class FreehandMCPServer:
         with self._lock:
             cid = next((k for k, v in self._grants.items() if v == signature), None)
             active = bool(self._session) and not (self.control and self.control.interrupted.is_set())
-            if not turn.claim(active, cid is not None, mid not in self._deliveries, name in self.tool_specs):
+            delivery = (scope if self.scoped else None, mid)
+            fresh = acp_binding.fresh(self.scoped, scope in self._scopes, delivery not in self._deliveries)
+            if not turn.claim(active, cid is not None, fresh, name in self.tool_specs):
                 return None
             del self._grants[cid]
-            self._deliveries.add(mid)
+            self._deliveries.add(delivery)
             # A rejected call consumes its permission too. Send the schema error back over MCP
             # so the model can correct its own arguments, without dispatching anything to the host.
             error = _validate_tool_args(self.tool_specs[name], args)
@@ -483,9 +498,11 @@ class FreehandMCPServer:
             def log_message(self, *args) -> None:
                 return
 
-            def _send(self, code: int, payload: dict | None = None) -> None:
+            def _send(self, code: int, payload: dict | None = None, scope=None) -> None:
                 data = b"" if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(code)
+                if scope is not None:
+                    self.send_header("Mcp-Session-Id", scope)
                 if payload is not None:
                     self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -521,7 +538,7 @@ class FreehandMCPServer:
                             "capabilities": {"tools": {}},
                             "serverInfo": {"name": "freehand", "version": "1.0"},
                         },
-                    })
+                    }, scope=parent.new_scope())
                 elif method in ("notifications/initialized", "notifications/roots/list_changed"):
                     self._send(202)
                 elif method == "tools/list":
@@ -552,7 +569,7 @@ class FreehandMCPServer:
                         })
                         return
                     try:
-                        cfut = parent.enqueue(mid, name, args)
+                        cfut = parent.enqueue(mid, name, args, self.headers.get("Mcp-Session-Id"))
                     except ValueError as exc:
                         self._send(200, {
                             "jsonrpc": "2.0", "id": mid,
@@ -713,17 +730,34 @@ class ACPClient:
         self.edited = False
         self.expected: dict[str, str] = {}
 
-    async def start(self) -> None:
+    label = "Antigravity"
+    prefix = ""
+
+    def command(self):
         ensure_isolated_settings()
-        env = dict(os.environ)
+        return [self.cli, "acp", "--disable-telemetry", "--include-default-customizations=false",
+                "--cli_dir_name", CLI_DIR_NAME]
+
+    def error(self, err):
+        return _error_status(err)
+
+    def prepare(self, params, prompt, tools):
+        params["_meta"] = {"antigravity": {"systemPrompt": {"append": FREEHAND_ROUTING_HEADER + "\n\n" + prompt}}}
+
+    def models(self, sess):
+        return _extract_models(sess)
+
+    async def configure(self, sess, request):
+        return await configure_model(self, sess, str(request.get("model") or "gemini-4-neon"), request.get("effort"))
+
+    async def start(self) -> None:
         self.proc = await asyncio.create_subprocess_exec(
-            self.cli, "acp", "--disable-telemetry", "--include-default-customizations=false",
-            "--cli_dir_name", CLI_DIR_NAME,
+            *self.command(),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             cwd=self.cwd,
-            env=env,
+            env=dict(os.environ),
             limit=16 * 1024 * 1024,
         )
         self._reader_task = asyncio.create_task(self._read_loop())
@@ -754,9 +788,9 @@ class ACPClient:
             msg = await asyncio.wait_for(fut, timeout=timeout)
         except asyncio.TimeoutError:
             self._waiters.pop(mid, None)
-            raise Problem(f"Antigravity timed out during {method}.", status=504) from None
+            raise Problem(f"ACP timed out during {method}.", status=504) from None
         if "error" in msg:
-            status, detail = _error_status(msg["error"])
+            status, detail = self.error(msg["error"])
             raise Problem(detail, status=status)
         return msg.get("result") or {}
 
@@ -810,9 +844,11 @@ class ACPClient:
                         continue
                     update = params.get("update")
                     if isinstance(update, dict):
+                        if self.mcp is not None:
+                            self.mcp.observe(update)
                         self.updates.put_nowait(update)
         finally:
-            err = Problem("Antigravity ACP server exited unexpectedly.", status=502)
+            err = Problem("ACP server exited unexpectedly.", status=502)
             for fut in list(self._waiters.values()):
                 if not fut.done():
                     fut.set_exception(err)
@@ -851,7 +887,7 @@ def _controls(result: dict) -> dict:
     for option in result.get("configOptions") or []:
         key = option.get("id")
         if key in controls:
-            raise Problem("Ambiguous Antigravity controls.", status=422)
+            raise Problem("Ambiguous ACP controls.", status=422)
         controls[key] = option
     return controls
 
@@ -859,7 +895,7 @@ def _controls(result: dict) -> dict:
 def _readback(controls: dict, expected: dict) -> None:
     for key, value in expected.items():
         if controls.get(key, {}).get("currentValue") != value:
-            raise Problem(f"Antigravity did not retain the selected {key}.", status=422)
+            raise Problem(f"ACP did not retain the selected {key}.", status=422)
 
 
 async def configure_model(acp: ACPClient, session_result: dict, requested_model: str, requested_effort: str | None) -> str:
@@ -906,6 +942,9 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             acp.updates.get_nowait()
 
         blocks = prompt_blocks(items or request["items"])
+        if acp.prefix:
+            blocks.insert(0, {"type": "text", "text": acp.prefix})
+            acp.prefix = ""
         acp.mcp = mcp
         mcp.begin_turn(acp.session_id)
         pid, pfut = acp.start_request("session/prompt", {"sessionId": acp.session_id, "prompt": blocks})
@@ -991,7 +1030,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             if tool_task in done and not tool_task.cancelled():
                 call_id, tname, targs, cfut = tool_task.result()
                 if cfut.done() or any(f.done() for f in active_prompts):
-                    raise Problem("Antigravity stopped before tool handoff.", status=422)
+                    raise Problem("ACP stopped before tool handoff.", status=422)
                 drain_updates()
                 close_thinking()
                 call = {"id": call_id, "type": "function",
@@ -1041,7 +1080,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     finished_pid = active_prompts.pop(fut)
                     msg = fut.result()
                     if "error" in msg:
-                        status, detail = _error_status(msg["error"])
+                        status, detail = acp.error(msg["error"])
                         raise Problem(detail, status=status)
                     res = msg.get("result") or {}
                     ended = ended and res.get("stopReason") == "end_turn"
@@ -1056,20 +1095,22 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         if (control and control.interrupted.is_set()) or cancelled:
             mcp.abort()
             acp.cancel()
+            timed_out = False
             if active_prompts:
                 try:
                     await asyncio.wait_for(asyncio.gather(*active_prompts.keys(), return_exceptions=True), timeout=4.0)
                 except asyncio.TimeoutError:
-                    pass
+                    timed_out = True
+            acp.edited = acp_binding.rebuild(acp.edited, timed_out)
             if control is not None:
                 control.interrupted.clear()
             emit(interrupted=True)
             return request, INTERRUPTED
 
         if not mcp.finish_turn(ended):
-            raise Problem("Antigravity returned an unfinished turn; not retried.", status=422)
+            raise Problem("ACP returned an unfinished turn; not retried.", status=422)
         if not text:
-            raise Problem("Antigravity ended without an answer. Check `agy login` and `agy usage`.", status=422)
+            raise Problem("ACP ended without an answer. Check the provider login and usage.", status=422)
         output = {"role": "assistant", "content": text}
         emit(result=tracker.response(output, resolved_model))
         return request, output
@@ -1081,10 +1122,12 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             control.in_handoff = False
 
 
-async def run(request: dict, control: _Control | None = None) -> None:
-    cli = find_cli()
+async def run(request: dict, control: _Control | None = None, dialect=None) -> None:
+    discover, hint, client, server = dialect or (
+        find_cli, "Install Google Antigravity CLI (`agy`) and run `agy login` first.", ACPClient, FreehandMCPServer)
+    cli = discover()
     if not cli:
-        raise Problem("Install Google Antigravity CLI (`agy`) and run `agy login` first.")
+        raise Problem(hint)
 
     loop = asyncio.get_running_loop()
     while request:
@@ -1093,11 +1136,11 @@ async def run(request: dict, control: _Control | None = None) -> None:
             emit(interrupted=True)
             return
         tool_specs = request.get("tools") or []
-        mcp = FreehandMCPServer(loop, tool_specs, control=control)
+        mcp = server(loop, tool_specs, control=control)
         if tool_specs:
             mcp.start()
-        with tempfile.TemporaryDirectory(prefix="freehand-agy-") as cwd:
-            acp = ACPClient(cli, cwd, {spec["name"] for spec in tool_specs}, loop)
+        with tempfile.TemporaryDirectory(prefix="freehand-acp-") as cwd:
+            acp = client(cli, cwd, {spec["name"] for spec in tool_specs}, loop)
             try:
                 await acp.start()
                 await acp.request("initialize", {
@@ -1114,24 +1157,19 @@ async def run(request: dict, control: _Control | None = None) -> None:
                     }]
                     if tool_specs else []
                 )
-                sys_append = FREEHAND_ROUTING_HEADER
-                if request.get("prompt"):
-                    sys_append += "\n\n" + str(request["prompt"])
                 session_params: dict = {"cwd": cwd, "mcpServers": mcp_servers}
                 if request.get("operation") != "models":
-                    session_params["_meta"] = {"antigravity": {"systemPrompt": {"append": sys_append}}}
+                    acp.prepare(session_params, str(request.get("prompt") or ""), tool_specs)
                 sess = await acp.request("session/new", session_params, timeout=45.0)
                 acp.session_id = sess.get("sessionId")
                 if not acp.session_id:
-                    raise Problem("Antigravity ACP server did not return a sessionId.", status=502)
+                    raise Problem("ACP server did not return a sessionId.", status=502)
 
                 if request.get("operation") == "models":
-                    emit(result=_extract_models(sess))
+                    emit(result=acp.models(sess))
                     return
 
-                resolved_model = await configure_model(
-                    acp, sess, str(request.get("model") or "gemini-4-neon"), request.get("effort")
-                )
+                resolved_model = await acp.configure(sess, request)
                 items = None
                 while request:
                     previous, output = await query(acp, request, mcp, resolved_model, items, control=control)
@@ -1156,7 +1194,7 @@ async def run(request: dict, control: _Control | None = None) -> None:
                 await acp.close()
 
 
-async def main() -> None:
+async def main(dialect=None) -> None:
     global _inbox, _control
     loop = asyncio.get_running_loop()
     _inbox = asyncio.Queue()
@@ -1176,18 +1214,18 @@ async def main() -> None:
         finally:
             loop.call_soon_threadsafe(_inbox.put_nowait, None)
 
-    threading.Thread(target=reader, name="agy-bridge-stdin", daemon=True).start()
+    threading.Thread(target=reader, name="acp-bridge-stdin", daemon=True).start()
     while (request := await read()) is not None:
         try:
-            await run(request, control=_control)
+            await run(request, control=_control, dialect=dialect)
         except Problem as exc:
             emit(error=str(exc), status=exc.status)
         except asyncio.TimeoutError as exc:
             log_exception(exc)
-            emit(error="Antigravity ACP timed out; see ~/.freehand/agy-bridge.log.", status=504)
+            emit(error="ACP timed out; see ~/.freehand/acp-bridge.log.", status=504)
         except Exception as exc:
             log_exception(exc)
-            emit(error=f"Antigravity ACP failed ({type(exc).__name__}); see ~/.freehand/agy-bridge.log.", status=502)
+            emit(error=f"ACP failed ({type(exc).__name__}); see ~/.freehand/acp-bridge.log.", status=502)
 
 
 if __name__ == "__main__":

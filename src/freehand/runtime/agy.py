@@ -42,7 +42,7 @@ def find_cli() -> str | None:
     return None
 
 
-def valid(cfg: dict) -> bool:
+def valid(cfg: dict, base: str = API_BASE) -> bool:
     cap = cfg.get("max_output_tokens")
     return (
         cfg.get("auth") in (None, "auto")
@@ -50,7 +50,7 @@ def valid(cfg: dict) -> bool:
         and not cfg.get("gateway")
         and not cfg.get("request_extra")
         and (cap is None or (type(cap) is int and cap > 0))
-        and (cfg.get("api_base") or API_BASE).rstrip("/") == API_BASE
+        and (cfg.get("api_base") or base).rstrip("/") == base
     )
 
 
@@ -63,7 +63,7 @@ def problem(cfg: dict) -> str | None:
 
 
 class Bridge(copilot.Bridge):
-    module = "freehand.agy_bridge"
+    module = "freehand.acp_bridge"
     label = "Antigravity"
     install = INSTALL
     supports_interrupt = True

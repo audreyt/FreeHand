@@ -25,7 +25,7 @@ from freehand.runtime.agent import DEFAULT_CONFIG, Agent, base_model, supports_p
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = "gpt-6.1-sol"
 DEFAULT_MODELS = {providers.RESPONSES: DEFAULT_MODEL, providers.ANTHROPIC: "claude-opus-5-5", providers.CHAT: None,
-                  providers.COPILOT: "auto", providers.ANTIGRAVITY: "gemini-4-neon",
+                  providers.COPILOT: "auto", providers.ANTIGRAVITY: "gemini-4-neon", providers.MISTRAL_VIBE: "auto",
                   providers.CLAUDE_AGENT: "opus"}
 DEFAULT_CATALOG_URL = "https://models.dev/api.json"
 TRASHED_AT = ".trashed-at"
@@ -315,6 +315,9 @@ def model_efforts(config: dict[str, Any], model: str | None = None, *,
     publishes, [] when it cannot be set, and every level but "none" when nothing is known (a gateway, say).
     *synced* is synced_efforts() read beforehand."""
     name = str(model if model is not None else config.get("model") or "")
+    if config.get("provider") == providers.MISTRAL_VIBE:
+        from freehand.runtime import vibe
+        return vibe.efforts(name)
     if config.get("provider") == providers.ANTIGRAVITY:
         from freehand.runtime import agy
         return agy.efforts(name)
@@ -696,6 +699,9 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
     has, and for any service but the two public ones: a gateway or a local server may need no key at all."""
     name = str(cfg.get("provider") or providers.RESPONSES)
     prov = providers.get(name)
+    if name == providers.MISTRAL_VIBE:
+        from freehand.runtime import vibe
+        return vibe.problem(cfg)
     if name == providers.ANTIGRAVITY:
         from freehand.runtime import agy
         return agy.problem(cfg)

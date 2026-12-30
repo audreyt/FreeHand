@@ -1271,8 +1271,8 @@ class Agent:
     # ---- model ------------------------------------------------------------------------------------------------------ #
     def credentials(self, force_refresh: bool = False) -> tuple[str | None, str]:
         """The secret for the next call and which credential it is: "chatgpt", "google", "api_key" or "none"."""
-        if self.provider.name == _providers.ANTIGRAVITY:
-            return None, "antigravity"
+        if self.provider.name in (_providers.ANTIGRAVITY, _providers.MISTRAL_VIBE):
+            return None, self.provider.name
         if self.provider.name == _providers.CLAUDE_AGENT:
             return None, "claude-agent"
         if self.provider.name == _providers.COPILOT:
@@ -1403,6 +1403,8 @@ class Agent:
         status = exc.status
         if status == 0:
             return f"No answer from {host}{retried}: {detail}"
+        if status == 401 and self.provider.name == _providers.MISTRAL_VIBE:
+            return "Mistral Vibe requires sign-in. Run `vibe-acp --setup`."
         if status == 401 and self.provider.name == _providers.ANTIGRAVITY:
             return "Google Antigravity sign-in was not accepted. Run `agy login` to sign in again."
         if status == 401 and self.provider.name == _providers.CLAUDE_AGENT:
@@ -1604,7 +1606,7 @@ class Agent:
                          cache_write_tokens=written, output_tokens=out, cost_usd=round(cost, 6) if has_cost else None)
             return
         m["model_calls"] += 1
-        measured = self.cfg.get("provider") in (_providers.COPILOT, _providers.ANTIGRAVITY, _providers.CLAUDE_AGENT)
+        measured = self.cfg.get("provider") in (_providers.COPILOT, _providers.ANTIGRAVITY, _providers.MISTRAL_VIBE, _providers.CLAUDE_AGENT)
         context = resp.get("_provider_context_tokens") if measured else None
         m["last_context_tokens"] = context if type(context) is int and context > 0 else inp
         self.context_est = None
