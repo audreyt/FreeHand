@@ -1273,6 +1273,8 @@ class Agent:
         """The secret for the next call and which credential it is: "chatgpt", "google", "api_key" or "none"."""
         if self.provider.name == _providers.ANTIGRAVITY:
             return None, "antigravity"
+        if self.provider.name == _providers.CLAUDE_AGENT:
+            return None, "claude-agent"
         if self.provider.name == _providers.COPILOT:
             return None, "copilot"
         mode = str(self.cfg.get("auth") or "auto")
@@ -1403,6 +1405,8 @@ class Agent:
             return f"No answer from {host}{retried}: {detail}"
         if status == 401 and self.provider.name == _providers.ANTIGRAVITY:
             return "Google Antigravity sign-in was not accepted. Run `agy login` to sign in again."
+        if status == 401 and self.provider.name == _providers.CLAUDE_AGENT:
+            return "Claude Code sign-in was not accepted. Run `claude auth login` to sign in again."
         if status == 401 and self.provider.name == _providers.COPILOT:
             return "GitHub Copilot sign-in was not accepted. Run `freehand login copilot` to sign in again."
         if status == 401:
@@ -1600,7 +1604,7 @@ class Agent:
                          cache_write_tokens=written, output_tokens=out, cost_usd=round(cost, 6) if has_cost else None)
             return
         m["model_calls"] += 1
-        measured = self.cfg.get("provider") in (_providers.COPILOT, _providers.ANTIGRAVITY)
+        measured = self.cfg.get("provider") in (_providers.COPILOT, _providers.ANTIGRAVITY, _providers.CLAUDE_AGENT)
         context = resp.get("_provider_context_tokens") if measured else None
         m["last_context_tokens"] = context if type(context) is int and context > 0 else inp
         self.context_est = None

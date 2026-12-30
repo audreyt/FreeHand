@@ -25,7 +25,8 @@ from freehand.runtime.agent import DEFAULT_CONFIG, Agent, base_model, supports_p
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = "gpt-6.1-sol"
 DEFAULT_MODELS = {providers.RESPONSES: DEFAULT_MODEL, providers.ANTHROPIC: "claude-opus-5-5", providers.CHAT: None,
-                  providers.COPILOT: "auto", providers.ANTIGRAVITY: "gemini-4-neon"}
+                  providers.COPILOT: "auto", providers.ANTIGRAVITY: "gemini-4-neon",
+                  providers.CLAUDE_AGENT: "opus"}
 DEFAULT_CATALOG_URL = "https://models.dev/api.json"
 TRASHED_AT = ".trashed-at"
 # Appended to the system prompt in web and desktop sessions only, the interfaces that render Markdown images; the
@@ -317,6 +318,9 @@ def model_efforts(config: dict[str, Any], model: str | None = None, *,
     if config.get("provider") == providers.ANTIGRAVITY:
         from freehand.runtime import agy
         return agy.efforts(name)
+    if config.get("provider") == providers.CLAUDE_AGENT:
+        from freehand.runtime import claude
+        return claude.efforts(name)
     cached = synced_efforts() if synced is None else synced
     found = modelmetadata.efforts([cached, modelmetadata.bundled_efforts()], config.get("api_base"), name)
     levels = list(modelmetadata.DEFAULT_EFFORTS) if found is None else found
@@ -695,6 +699,9 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
     if name == providers.ANTIGRAVITY:
         from freehand.runtime import agy
         return agy.problem(cfg)
+    if name == providers.CLAUDE_AGENT:
+        from freehand.runtime import claude
+        return claude.problem(cfg)
     if name == providers.COPILOT:
         from freehand.runtime import copilot
         if not copilot.available():
@@ -714,9 +721,8 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
         return None
     # A custom setting is user input, not necessarily a variable name. Show only the documented defaults.
     if name == providers.ANTHROPIC:
-        hint = "ANTHROPIC_API_KEY" if env == "ANTHROPIC_API_KEY" else "the configured key variable"
-        return (f"No Anthropic API key. Save one with `freehand login anthropic`, or set {hint}.\n"
-                "(Claude subscriptions cannot be used; Claude models need an API key.)")
+        return (f"No Anthropic API key. Save one with `freehand login anthropic`, or set {env}.\n"
+                "(The anthropic provider requires an API key. Claude Agent is a separate provider.)")
     if mode == "chatgpt":
         return "Not signed in with ChatGPT. Run `freehand login`."
     hint = "OPENAI_API_KEY" if env == "OPENAI_API_KEY" else "the configured key variable"
