@@ -118,7 +118,7 @@ def maintain(repo: Path, *, dry: bool = False, remove: Callable[[Path, str], Non
                 store._git("update-ref", "--stdin", "-z", stdin="".join(updates))
             # Git treats the index as a live root even after the last checkpoint expires.
             if not active:
-                for name in ("index", "warm-index"):
+                for name in ("index", "warm-index", "budget-skipped.json", "warm-budget-skipped.json"):
                     cache = repo / name
                     if cache.is_file() and cache.stat().st_mtime < cutoff:
                         cache.unlink()
