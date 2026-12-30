@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
-from freehand import gitpaths, safepath, session
+from freehand import gitpaths, safepath, session, snapshot_policy
 from freehand.runtime import osutil
 
 TIMEOUT_S = 30
@@ -429,25 +429,27 @@ class _Store:
                     borrowed_bytes += regular.pop(path)[2].st_size
                     next_budget_skipped.pop(path, None)
             to_stage: list[tuple[int, str, Path, Path, os.stat_result]] = []
+            scoped = bool(paths)
             for path, (source, target, info) in regular.items():
                 stamp = [info.st_size, info.st_mtime_ns]
-                if not paths and budget_skipped.get(path) == stamp:
+                if snapshot_policy.keep_budget_skipped(scoped, budget_skipped.get(path) == stamp):
                     remove.add(path)
                     skipped.append(path)
                     next_budget_skipped[path] = stamp
                 else:
                     to_stage.append((info.st_size, path, source, target, info))
             total_bytes = sum(sz for sz, *_ in to_stage)
-            if total_bytes > remaining and strict_budget:
+            mode = snapshot_policy.stage_mode(total_bytes, remaining, strict_budget)
+            if mode == 2:
                 raise SnapshotLimit("Changes exceed the file snapshot budget. No partial checkpoint was saved.")
-            if total_bytes > remaining:
+            if mode == 1:
                 # Reserve headroom for the turn's end snapshot and prioritize smaller files over large binaries.
-                cap = min(remaining, MAX_TURN_BYTES // 2)
+                cap = snapshot_policy.overflow_cap(remaining, MAX_TURN_BYTES, MAX_TURN_BYTES // 2)
                 to_stage.sort(key=lambda item: (item[0], item[1]))
                 spent = 0
                 for sz, path, source, target, info in to_stage:
                     self._check_expired()
-                    if spent + sz <= cap:
+                    if snapshot_policy.admit_in_overflow(spent, sz, cap):
                         size = self._copy_bounded(source, target, info, remaining - spent)
                         if size is None:
                             remove.add(path)
@@ -495,7 +497,7 @@ class _Store:
         self._save_budget_skipped(next_budget_skipped, warm=warm)
         if borrowed:
             # Populating stat entries prevents every subsequent scan from re-hashing borrowed blobs.
-            if warm or borrowed_bytes <= MAX_TURN_BYTES:
+            if snapshot_policy.refresh_sync(warm, borrowed_bytes, MAX_TURN_BYTES):
                 self._git("update-index", "-q", "--refresh", check=False, warm=warm)
             else:
                 self._worker.needs_refresh = True
@@ -547,7 +549,8 @@ class _Store:
     def _borrow_clean_from_head(
             self, candidates: dict[str, os.stat_result], scratch: Path) -> dict[str, tuple[str, str]]:
         """Reuse unchanged project-HEAD blobs from alternates without copying or spending the turn budget."""
-        if not candidates or not (self.git_dir / "objects" / "info" / "alternates").is_file():
+        has_alternates = (self.git_dir / "objects" / "info" / "alternates").is_file()
+        if not candidates or not has_alternates:
             return {}
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env["GIT_OPTIONAL_LOCKS"] = "0"
@@ -565,7 +568,7 @@ class _Store:
             raise
         except SnapshotError:
             return {}
-        matched: dict[str, tuple[str, str]] = {}
+        matched: dict[str, tuple[str, str, bool, bool]] = {}
         for row in tree_out.split("\0"):
             if not row:
                 continue
@@ -573,22 +576,27 @@ class _Store:
             if path not in candidates:
                 continue
             parts = meta.split(" ")
-            if len(parts) != 3 or parts[1] != "blob" or parts[0] not in ("100644", "100755"):
+            if len(parts) != 3:
                 continue
-            mode, _, oid = parts
-            if not osutil.WINDOWS and bool(candidates[path].st_mode & stat.S_IXUSR) != (mode == "100755"):
-                continue
-            matched[path] = (mode, oid)
+            mode, kind, oid = parts
+            is_blob = kind == "blob" and mode in ("100644", "100755")
+            mode_ok = osutil.WINDOWS or (bool(candidates[path].st_mode & stat.S_IXUSR) == (mode == "100755"))
+            if is_blob and mode_ok:
+                matched[path] = (mode, oid, is_blob, mode_ok)
         if not matched:
             return {}
         borrowed: dict[str, tuple[str, str]] = {}
-        needs_exact: dict[str, tuple[str, str]] = {}
-        fast_ok = False
+        needs_exact: dict[str, tuple[str, str, bool, bool]] = {}
+        fast_check_ok = False
+        autocrlf_off = False
+        dirty: set[str] = set()
+        transformed: set[str] = set()
         try:
             autocrlf = subprocess.run(
                 [*GIT, "config", "--get", "core.autocrlf"], cwd=self.workdir,
                 capture_output=True, timeout=TIMEOUT_S, env=env, text=True).stdout.strip().lower()
-            if autocrlf in ("", "false"):
+            autocrlf_off = autocrlf in ("", "false")
+            if autocrlf_off:
                 ca = subprocess.run(
                     [*GIT, "check-attr", "--stdin", "-z", "filter", "text", "eol", "ident",
                      "working-tree-encoding"],
@@ -599,36 +607,48 @@ class _Store:
                      "HEAD", "--", "."],
                     cwd=self.workdir, capture_output=True, encoding="utf-8", errors="replace",
                     timeout=TIMEOUT_S, env=env)
-                if ca.returncode == 0 and di.returncode == 0:
-                    fast_ok = True
+                fast_check_ok = ca.returncode == 0 and di.returncode == 0
+                if fast_check_ok:
                     dirty = {p for p in di.stdout.split("\0") if p}
-                    transformed: set[str] = set()
                     attr_parts = ca.stdout.split("\0")[:-1]
                     for i in range(0, len(attr_parts) - 2, 3):
                         if attr_parts[i + 2] not in ("unspecified", "unset"):
                             transformed.add(attr_parts[i])
-                    fast_paths = [p for p in matched if p not in dirty and p not in transformed]
-                    for p in matched:
-                        if p in transformed:
-                            needs_exact[p] = matched[p]
-                    if fast_paths:
-                        sizes_out = self._git(
-                            "cat-file", "--batch-check=%(objectsize)",
-                            stdin="\n".join(matched[p][1] for p in fast_paths) + "\n")
-                        lines = sizes_out.splitlines()
-                        if len(lines) == len(fast_paths):
-                            for p, raw in zip(fast_paths, lines):
-                                token = raw.strip()
-                                if token.isdigit() and int(token) == candidates[p].st_size:
-                                    borrowed[p] = matched[p]
         except SnapshotTimeout:
             raise
         except (OSError, subprocess.SubprocessError, SnapshotError):
-            fast_ok = False
-        if not fast_ok:
-            needs_exact = matched
+            fast_check_ok = False
+        fast_paths = []
+        for p, entry in matched.items():
+            if snapshot_policy.use_fast_borrow(autocrlf_off, p not in transformed, fast_check_ok):
+                if p not in dirty:
+                    fast_paths.append(p)
+            else:
+                needs_exact[p] = entry
+        if fast_paths:
+            try:
+                sizes_out = self._git(
+                    "cat-file", "--batch-check=%(objectsize)",
+                    stdin="\n".join(matched[p][1] for p in fast_paths) + "\n")
+                lines = sizes_out.splitlines()
+                if len(lines) == len(fast_paths):
+                    for p, raw in zip(fast_paths, lines):
+                        mode, oid, is_blob, mode_ok = matched[p]
+                        token = raw.strip()
+                        size_ok = token.isdigit() and int(token) == candidates[p].st_size
+                        if snapshot_policy.can_borrow_head(has_alternates, is_blob, mode_ok, p not in dirty, size_ok):
+                            borrowed[p] = (mode, oid)
+            except SnapshotTimeout:
+                raise
+            except SnapshotError:
+                for p in fast_paths:
+                    needs_exact[p] = matched[p]
         if needs_exact:
-            borrowed.update(self._verify_head_exact(needs_exact, scratch))
+            verified = self._verify_head_exact({p: (m, o) for p, (m, o, _, _) in needs_exact.items()}, scratch)
+            for p, (mode, oid) in verified.items():
+                _, _, is_blob, mode_ok = needs_exact[p]
+                if snapshot_policy.can_borrow_head(has_alternates, is_blob, mode_ok, True, True):
+                    borrowed[p] = (mode, oid)
         return borrowed
 
     def _verify_head_exact(self, entries: dict[str, tuple[str, str]], scratch: Path) -> dict[str, tuple[str, str]]:
@@ -1389,8 +1409,10 @@ class Snapshots(_Store):
                 except safepath.OutsideRoot:
                     raise SnapshotError(f"Cannot restore files: {path} is reached through a link or lies outside "
                                         f"{self.workdir}. No files were changed; checkpoints were kept.") from None
-                if (_too_large(target) or (target.name.lower().endswith(DOWNLOAD_SUFFIXES) and target.is_file())
-                        or _is_budget_skipped(path, target, budget_skipped)):
+                if snapshot_policy.restore_blocked(
+                        _too_large(target),
+                        target.name.lower().endswith(DOWNLOAD_SUFFIXES) and target.is_file(),
+                        _is_budget_skipped(path, target, budget_skipped)):
                     raise SnapshotBlocked([path])
                 # Old file paths can now be inside a repository, even when that repository is not selected.
                 for parent in target.parents:
@@ -1405,8 +1427,10 @@ class Snapshots(_Store):
                         for name in files:
                             child = Path(directory) / name
                             rel = child.relative_to(self.workdir).as_posix()
-                            if (name.lower().endswith(DOWNLOAD_SUFFIXES) or _too_large(child)
-                                    or _is_budget_skipped(rel, child, budget_skipped)):
+                            if snapshot_policy.restore_blocked(
+                                    _too_large(child),
+                                    name.lower().endswith(DOWNLOAD_SUFFIXES),
+                                    _is_budget_skipped(rel, child, budget_skipped)):
                                 raise SnapshotBlocked([path])
                         if osutil.WINDOWS:
                             children[:] = [d for d in children if not osutil.is_link(Path(directory) / d)]

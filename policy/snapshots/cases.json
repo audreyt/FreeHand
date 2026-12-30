@@ -1,0 +1,48 @@
+[
+  {"fn": "can_borrow_head", "args": [true, true, true, true, true], "expected": true},
+  {"fn": "can_borrow_head", "args": [false, true, true, true, true], "expected": false},
+  {"fn": "can_borrow_head", "args": [true, false, true, true, true], "expected": false},
+  {"fn": "can_borrow_head", "args": [true, true, false, true, true], "expected": false},
+  {"fn": "can_borrow_head", "args": [true, true, true, false, true], "expected": false},
+  {"fn": "can_borrow_head", "args": [true, true, true, true, false], "expected": false},
+
+  {"fn": "use_fast_borrow", "args": [true, true, true], "expected": true},
+  {"fn": "use_fast_borrow", "args": [false, true, true], "expected": false},
+  {"fn": "use_fast_borrow", "args": [true, false, true], "expected": false},
+  {"fn": "use_fast_borrow", "args": [true, true, false], "expected": false},
+
+  {"fn": "keep_budget_skipped", "args": [false, true], "expected": true},
+  {"fn": "keep_budget_skipped", "args": [true, true], "expected": false},
+  {"fn": "keep_budget_skipped", "args": [false, false], "expected": false},
+  {"fn": "keep_budget_skipped", "args": [true, false], "expected": false},
+
+  {"fn": "stage_mode", "args": [0, 100, true], "expected": 0},
+  {"fn": "stage_mode", "args": [100, 100, true], "expected": 0},
+  {"fn": "stage_mode", "args": [100, 100, false], "expected": 0},
+  {"fn": "stage_mode", "args": [101, 100, true], "expected": 2},
+  {"fn": "stage_mode", "args": [101, 100, false], "expected": 1},
+  {"fn": "stage_mode", "args": [666000000, 104857600, false], "expected": 1},
+  {"fn": "stage_mode", "args": [666000000, 104857600, true], "expected": 2},
+
+  {"fn": "overflow_cap", "args": [100, 100, 50], "expected": 50},
+  {"fn": "overflow_cap", "args": [30, 100, 50], "expected": 30},
+  {"fn": "overflow_cap", "args": [104857600, 104857600, 52428800], "expected": 52428800},
+  {"fn": "overflow_cap", "args": [10, 10, 5], "expected": 5},
+  {"fn": "overflow_cap", "args": [0, 100, 50], "expected": 0},
+  {"fn": "overflow_cap", "args": [50, 40, 60], "expected": 0},
+
+  {"fn": "admit_in_overflow", "args": [0, 50, 50], "expected": true},
+  {"fn": "admit_in_overflow", "args": [20, 30, 50], "expected": true},
+  {"fn": "admit_in_overflow", "args": [20, 31, 50], "expected": false},
+  {"fn": "admit_in_overflow", "args": [50, 1, 50], "expected": false},
+
+  {"fn": "restore_blocked", "args": [false, false, false], "expected": false},
+  {"fn": "restore_blocked", "args": [true, false, false], "expected": true},
+  {"fn": "restore_blocked", "args": [false, true, false], "expected": true},
+  {"fn": "restore_blocked", "args": [false, false, true], "expected": true},
+
+  {"fn": "refresh_sync", "args": [true, 5000000000, 104857600], "expected": true},
+  {"fn": "refresh_sync", "args": [false, 104857600, 104857600], "expected": true},
+  {"fn": "refresh_sync", "args": [false, 104857601, 104857600], "expected": false},
+  {"fn": "refresh_sync", "args": [false, 0, 104857600], "expected": true}
+]
