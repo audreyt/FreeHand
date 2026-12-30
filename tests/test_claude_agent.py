@@ -1,3 +1,4 @@
+# not Bend: pytest protocol fixtures for the upstream Claude Agent SDK.
 """Fake Claude events only. The CLI and SDK are not needed to run these tests."""
 import asyncio
 import json
@@ -633,3 +634,19 @@ def test_queued_call_interrupted_before_read_is_dropped(monkeypatch):
 
     asyncio.run(exercise())
     assert events == [{"interrupted": True}]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX command resolution")
+def test_sdk_cli_only_in_worker_path(monkeypatch, tmp_path):
+    bundle = tmp_path / "_bundled"
+    bundle.mkdir()
+    binary = bundle / "claude"
+    binary.touch(mode=0o700)
+    monkeypatch.setattr(claude.importlib.util, "find_spec", lambda name: NS(origin=str(tmp_path / "__init__.py")))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert claude.problem({}) is None
+    _, env = claude.Bridge().launch()
+    assert worker.shutil.which("claude", path=env["PATH"]) == str(binary)
+    assert os.environ["PATH"] == str(tmp_path)
+    (tmp_path / "claude").touch(mode=0o700)
+    assert claude.Bridge().launch()[1]["PATH"] == str(tmp_path)

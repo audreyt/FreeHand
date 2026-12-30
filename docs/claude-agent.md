@@ -1,6 +1,6 @@
 # Claude Agent (experimental)
 
-This experimental terminal provider uses the installed `claude` binary through the Claude Agent SDK. It is not the
+This experimental terminal provider uses the installed `claude` binary (or the CLI bundled with the SDK) through the Claude Agent SDK. It is not the
 `anthropic` Messages API provider. Results are not directly comparable with Freehand’s API benchmarks.
 
 Use an up-to-date Claude Code CLI and install the `claude-agent` extra. Claude Code 2.1.248 or newer is required

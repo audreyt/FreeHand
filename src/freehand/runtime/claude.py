@@ -1,3 +1,4 @@
+# not Bend: locate the official CLI and launch the Claude SDK worker in an isolated environment.
 """Claude Code owns the login. Only the adapter imports Anthropic's optional Agent SDK."""
 from __future__ import annotations
 
@@ -22,10 +23,23 @@ def valid(cfg: dict) -> bool:
             and (cfg.get("api_base") or "https://claude.ai").rstrip("/") == "https://claude.ai")
 
 
+def _worker_path() -> str | None:
+    """Prefer the installed CLI, otherwise expose the SDK's own binary only to its worker."""
+    path = os.environ.get("PATH", os.defpath)
+    if shutil.which("claude", path=path):
+        return path
+    sdk = importlib.util.find_spec("claude_agent_sdk")
+    if sdk and sdk.origin:
+        bundle = os.path.join(os.path.dirname(sdk.origin), "_bundled")
+        if shutil.which("claude", path=bundle):
+            return bundle + os.pathsep + path
+    return None
+
+
 def problem(cfg: dict) -> str | None:
     if not valid(cfg):
         return CONFIG_ERROR
-    if not shutil.which("claude") or importlib.util.find_spec("claude_agent_sdk") is None:
+    if importlib.util.find_spec("claude_agent_sdk") is None or _worker_path() is None:
         return INSTALL
     return None
 
@@ -46,6 +60,9 @@ class Bridge(copilot.Bridge):
             raise copilot.CopilotError(INSTALL)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_",
                                                                       "CLAUDE_CODE_OAUTH_TOKEN"))}
+        path = _worker_path()
+        if path is not None:
+            env["PATH"] = path
         return sys.executable, env
 
 
