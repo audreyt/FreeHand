@@ -1149,7 +1149,8 @@ class Controller:
         # Consecutive replies may finish before their checkpoints. Keep the records in message order without
         # delaying the next model call; commands still wait for their own checkpoint.
         gate = self.snaps.checkpoint_async(asked.splitlines()[0][:80], record, after=self._last_snap)
-        ready = self._last_snap = gate.done
+        self._last_snap = gate.done
+        ready = gate.ready
         self.agent.tools_gate = gate
         parts = []
         for _, data in images:
