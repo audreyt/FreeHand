@@ -421,9 +421,6 @@ class FreehandMCPServer:
         if not isinstance(tool, str) or not isinstance(args, dict):
             return None
         cid = call.get("toolCallId")
-        spec = self.tool_specs.get(tool)
-        if spec is None or _validate_tool_args(spec, args):
-            return None
         try:
             consistent = _canonical(bags[0]) == _canonical(bags[-1])
             signature = (tool, _canonical(args))
@@ -454,6 +451,11 @@ class FreehandMCPServer:
                 return None
             del self._grants[cid]
             self._deliveries.add(mid)
+            # A rejected call consumes its permission too. Send the schema error back over MCP
+            # so the model can correct its own arguments, without dispatching anything to the host.
+            error = _validate_tool_args(self.tool_specs[name], args)
+            if error:
+                raise ValueError(error)
             future = concurrent.futures.Future()
             self._active_futures.add(future)
             self.loop.call_soon_threadsafe(self._queue_live, cid, name, args, future)
@@ -549,28 +551,16 @@ class FreehandMCPServer:
                             },
                         })
                         return
-                    err = _validate_tool_args(spec, args)
-                    if err:
+                    try:
+                        cfut = parent.enqueue(mid, name, args)
+                    except ValueError as exc:
                         self._send(200, {
-                            "jsonrpc": "2.0",
-                            "id": mid,
-                            "result": {
-                                "content": [{"type": "text", "text": f"Invalid arguments for {name}: {err}"}],
-                                "isError": True,
-                            },
+                            "jsonrpc": "2.0", "id": mid,
+                            "result": {"isError": True, "content": [
+                                {"type": "text", "text": f"Invalid arguments for {name}: {exc}"},
+                            ]},
                         })
                         return
-                    if parent.control and parent.control.interrupted.is_set():
-                        self._send(200, {
-                            "jsonrpc": "2.0",
-                            "id": mid,
-                            "result": {
-                                "content": [{"type": "text", "text": "[interrupted by the user]"}],
-                                "isError": True,
-                            },
-                        })
-                        return
-                    cfut = parent.enqueue(mid, name, args)
                     if cfut is None:
                         self._send(200, {"jsonrpc": "2.0", "id": mid, "result": {
                             "content": [{"type": "text", "text": "No matching one-time permission."}],
@@ -1079,7 +1069,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         if not mcp.finish_turn(ended):
             raise Problem("Antigravity returned an unfinished turn; not retried.", status=422)
         if not text:
-            raise Problem("Antigravity ended without an answer. Check `agy login` and `agy usage`.", status=502)
+            raise Problem("Antigravity ended without an answer. Check `agy login` and `agy usage`.", status=422)
         output = {"role": "assistant", "content": text}
         emit(result=tracker.response(output, resolved_model))
         return request, output
