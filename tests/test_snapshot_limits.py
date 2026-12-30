@@ -439,3 +439,27 @@ def test_nested_private_state_is_not_part_of_the_turn(tmp_path, isolated_home):
     assert [f["path"] for f in finish(store, start)["files"]] == ["made.txt"]
     assert store.undo(require_end=True)[1] == [("A", "made.txt")]
     assert private.read_text() == "after"
+
+
+
+def test_snapshot_policy_matches_verified_cases():
+    import json
+    from pathlib import Path
+    from freehand import snapshot_policy
+
+    cases = json.loads((Path(__file__).resolve().parents[1] / "policy" / "snapshots" / "cases.json").read_text())
+    assert len(cases) == 39
+    for row in cases:
+        got = snapshot_policy.FUNCTIONS[row["fn"]](*row["args"])
+        assert got == row["expected"] and type(got) is type(row["expected"]), row
+
+
+def test_snapshots_caller_delegates_to_generated_policy(store, monkeypatch):
+    from freehand import snapshot_policy
+
+    monkeypatch.setattr(snapshots, "MAX_TURN_BYTES", 10)
+    (store.workdir / "a").write_text("123456")
+    (store.workdir / "b").write_text("123456")
+    # Breaking stage_mode to force rejection (2) proves the caller obeys snapshot_policy, not a Python copy.
+    monkeypatch.setattr(snapshot_policy, "stage_mode", lambda *_args: 2)
+    assert store.checkpoint("forced reject") is None and "budget" in store.disabled
