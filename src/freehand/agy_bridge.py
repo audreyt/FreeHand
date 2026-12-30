@@ -1,9 +1,9 @@
+# not Bend: Freehand owns ACP framing, MCP delivery and transcript IO. agy_turn is generated.
 """One Google Antigravity ACP session can span several Freehand calls. No API key or external SDK required."""
 from __future__ import annotations
 
 import asyncio
 import base64
-from collections import deque
 import concurrent.futures
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
@@ -17,7 +17,8 @@ import tempfile
 import threading
 import time
 import traceback
-import uuid
+
+from . import agy_turn as turn
 
 
 INTERRUPTED = object()
@@ -93,7 +94,7 @@ def ensure_isolated_settings() -> None:
         "allowNonWorkspaceAccess": False,
         "permissions": {
             "deny": BUILTIN_DENY,
-            "allow": ["mcp(freehand)"],
+            "allow": [],  # Require a per-call request_permission even for host tools.
         },
     }
     encoded = json.dumps(desired, indent=2) + "\n"
@@ -271,9 +272,14 @@ def continuation_parts(request: dict, output: dict, following: dict | None):
         return None
     base = request["items"]
     items = following["items"]
-    if items[:len(base)] != base:
-        return None
-    after = items[len(base):]
+    if items[:len(base)] == base:
+        after = items[len(base):]
+    else:
+        # A tool edited the earlier transcript. Its own call/result pair still belongs to this prompt.
+        matches = [i for i, row in enumerate(items) if row == output]
+        if len(matches) != 1:
+            return None
+        after = items[matches[0]:]
     out_idx = next((i for i, row in enumerate(after) if row == output), None)
     if out_idx is None:
         return None
@@ -366,6 +372,11 @@ class Usage:
         }
 
 
+def _canonical(value: object) -> str:
+    # Python's equality conflates true with 1. Compare typed JSON, ignoring only object key order.
+    return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+
 class FreehandMCPServer:
     """Loopback-only Streamable HTTP MCP server bridging `agy acp` tool calls to Freehand."""
 
@@ -379,6 +390,84 @@ class FreehandMCPServer:
         self._lock = threading.Lock()
         self._server: ThreadingHTTPServer | None = None
         self.url = ""
+        self._session = None
+        self._grants: dict[str, tuple[str, str]] = {}
+        self._calls: set[str] = set()
+        self._deliveries: set = set()
+
+    def begin_turn(self, session_id: str) -> None:
+        with self._lock:
+            self._session = session_id
+
+    def grant(self, params: dict) -> str | None:
+        call = params.get("toolCall")
+        options = params.get("options")
+        if not isinstance(call, dict) or not isinstance(options, list) or not all(isinstance(o, dict) for o in options):
+            return None
+        once = [o.get("optionId") for o in options if o.get("kind") == "allow_once"]
+        option = once[0] if len(once) == 1 else None
+        offered = isinstance(option, str) and bool(option) and sum(o.get("optionId") == option for o in options) == 1
+        bags = [call[k] for k in ("rawInput", "args") if k in call]
+        if not bags or not all(isinstance(b, dict) for b in bags):
+            return None
+        bag = bags[0]
+        name = call.get("name")
+        if name == "call_mcp_tool" and bag.get("ServerName") == "freehand":
+            tool, args = bag.get("ToolName"), bag.get("Arguments", {})
+        elif isinstance(name, str) and name.startswith("mcp_freehand_") and call.get("kind") == "execute":
+            tool, args = name[len("mcp_freehand_"):], bag
+        else:
+            return None
+        if not isinstance(tool, str) or not isinstance(args, dict):
+            return None
+        cid = call.get("toolCallId")
+        try:
+            consistent = _canonical(bags[0]) == _canonical(bags[-1])
+            signature = (tool, _canonical(args))
+        except ValueError:
+            return None
+        with self._lock:
+            bound = bool(self._session) and params.get("sessionId") == self._session
+            if self.control and self.control.interrupted.is_set():
+                bound = False
+            fresh = isinstance(cid, str) and bool(cid) and cid not in self._calls
+            if not turn.route(tool in self.tool_specs, bound, offered, fresh and consistent):
+                return None
+            self._calls.add(cid)
+            self._grants[cid] = signature
+            return option
+
+    def enqueue(self, mid, name: str, args: dict) -> concurrent.futures.Future | None:
+        if type(mid) not in (str, int):
+            return None
+        try:
+            signature = (name, _canonical(args))
+        except ValueError:
+            return None
+        with self._lock:
+            cid = next((k for k, v in self._grants.items() if v == signature), None)
+            active = bool(self._session) and not (self.control and self.control.interrupted.is_set())
+            if not turn.claim(active, cid is not None, mid not in self._deliveries, name in self.tool_specs):
+                return None
+            del self._grants[cid]
+            self._deliveries.add(mid)
+            future = concurrent.futures.Future()
+            self._active_futures.add(future)
+            self.loop.call_soon_threadsafe(self._queue_live, cid, name, args, future)
+            return future
+
+    def _queue_live(self, cid, name, args, future):
+        # Abort can resolve a delivery while its callback is still waiting for the event loop.
+        if not future.done():
+            self.pending.put_nowait((cid, name, args, future))
+
+    def finish_turn(self, ended: bool) -> bool:
+        with self._lock:
+            stable = not self._grants and all(f.done() for f in self._active_futures)
+            active = bool(self._session)
+            self._session = None
+            self._grants.clear()
+            return turn.accept(stable, ended, active)
 
     def start(self) -> None:
         parent = self
@@ -478,10 +567,13 @@ class FreehandMCPServer:
                             },
                         })
                         return
-                    cfut: concurrent.futures.Future = concurrent.futures.Future()
-                    with parent._lock:
-                        parent._active_futures.add(cfut)
-                    parent.loop.call_soon_threadsafe(parent.pending.put_nowait, (name, args, cfut))
+                    cfut = parent.enqueue(mid, name, args)
+                    if cfut is None:
+                        self._send(200, {"jsonrpc": "2.0", "id": mid, "result": {
+                            "content": [{"type": "text", "text": "No matching one-time permission."}],
+                            "isError": True,
+                        }})
+                        return
                     try:
                         value = cfut.result()
                         blocks = value if isinstance(value, list) else [{"type": "text", "text": str(value)}]
@@ -526,9 +618,10 @@ class FreehandMCPServer:
         threading.Thread(target=srv.serve_forever, name="freehand-agy-mcp", daemon=True).start()
 
     def abort(self) -> None:
+        self.finish_turn(False)
         while not self.pending.empty():
             try:
-                _, _, cfut = self.pending.get_nowait()
+                _, _, _, cfut = self.pending.get_nowait()
                 if not cfut.done():
                     cfut.set_result("[interrupted by the user]")
             except asyncio.QueueEmpty:
@@ -588,6 +681,11 @@ def _extract_models(session_result: dict) -> list[dict]:
             families.setdefault(mid, [])
             names.setdefault(mid, str(row.get("name") or mid))
 
+    # Newer clients also advertise selectable models that have no legacy effort variants.
+    live = _controls(session_result).get("model", {}).get("options", [])
+    if live:
+        families = {row["value"]: families.get(row["value"], []) for row in live}
+        names.update({row["value"]: row.get("name") or row["value"] for row in live})
     ordered_keys = [m for m in PREFERRED_MODELS if m in families] + [
         m for m in families if m not in PREFERRED_MODELS
     ]
@@ -618,6 +716,9 @@ class ACPClient:
         self._reader_task: asyncio.Task | None = None
         self.session_id: str | None = None
         self._closed = False
+        self.mcp: FreehandMCPServer | None = None
+        self.edited = False
+        self.expected: dict[str, str] = {}
 
     async def start(self) -> None:
         ensure_isolated_settings()
@@ -683,18 +784,9 @@ class ACPClient:
         method = msg.get("method")
         if method == "session/request_permission":
             params = msg.get("params") or {}
-            opts = params.get("options") or []
-            tc = params.get("toolCall") or {}
-            allow = next((o["optionId"] for o in opts if o.get("kind") in ("allow_once", "allow_always")), None)
-            reject = next((o["optionId"] for o in opts if o.get("kind") in ("reject_once", "reject_always")), None)
-            args = tc.get("args") or {}
-            is_freehand_mcp = (
-                tc.get("name") == "call_mcp_tool"
-                and args.get("ServerName") == "freehand"
-                and str(args.get("ToolName") or "") in self.allowed_tools
-            )
-            chosen = allow if is_freehand_mcp else (reject or allow)
-            self._write({"jsonrpc": "2.0", "id": mid, "result": {"outcome": {"outcome": "selected", "optionId": chosen}}})
+            chosen = self.mcp.grant(params) if self.mcp and isinstance(params, dict) else None
+            outcome = {"outcome": "selected", "optionId": chosen} if chosen else {"outcome": "cancelled"}
+            self._write({"jsonrpc": "2.0", "id": mid, "result": {"outcome": outcome}})
         else:
             self._write({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unsupported: {method}"}})
         if self.proc and self.proc.stdin:
@@ -720,7 +812,10 @@ class ACPClient:
                     if fut is not None and not fut.done():
                         fut.set_result(msg)
                 elif msg.get("method") == "session/update":
-                    update = (msg.get("params") or {}).get("update")
+                    params = msg.get("params") or {}
+                    if not self.session_id or params.get("sessionId") != self.session_id:
+                        continue
+                    update = params.get("update")
                     if isinstance(update, dict):
                         self.updates.put_nowait(update)
         finally:
@@ -758,41 +853,47 @@ class ACPClient:
             self._reader_task = None
 
 
-async def configure_model(acp: ACPClient, session_result: dict, requested_model: str, requested_effort: str | None) -> str:
-    """Apply model and thinking level cleanly to the ACP session, returning the resolved model slug."""
-    records = _extract_models(session_result)
-    known = {r["slug"]: r for r in records}
-    base_model = requested_model
-    effort = requested_effort
-    for lvl in EFFORT_ORDER:
-        if requested_model.endswith(f"-{lvl}") and requested_model[:-len(lvl) - 1] in known:
-            base_model = requested_model[:-len(lvl) - 1]
-            if not effort:
-                effort = lvl
-            break
+def _controls(result: dict) -> dict:
+    controls = {}
+    for option in result.get("configOptions") or []:
+        key = option.get("id")
+        if key in controls:
+            raise Problem("Ambiguous Antigravity controls.", status=422)
+        controls[key] = option
+    return controls
 
-    res = await acp.request("session/set_config_option", {
-        "sessionId": acp.session_id,
-        "configId": "model",
-        "value": base_model,
-    }, timeout=30.0)
-    opts = res.get("configOptions") or session_result.get("configOptions") or []
-    thought_opt = next((o for o in opts if o.get("id") == "thought_level"), None)
-    if thought_opt and effort:
-        avail_levels = [str(o.get("value")) for o in (thought_opt.get("options") or []) if o.get("value")]
-        if avail_levels:
-            target = effort
-            if target == "max":
-                target = avail_levels[-1]
-            elif target == "none" and "none" not in avail_levels:
-                target = avail_levels[0]
-            if target in avail_levels:
-                await acp.request("session/set_config_option", {
-                    "sessionId": acp.session_id,
-                    "configId": "thought_level",
-                    "value": target,
-                }, timeout=30.0)
-    return base_model
+
+def _readback(controls: dict, expected: dict) -> None:
+    for key, value in expected.items():
+        if controls.get(key, {}).get("currentValue") != value:
+            raise Problem(f"Antigravity did not retain the selected {key}.", status=422)
+
+
+async def configure_model(acp: ACPClient, session_result: dict, requested_model: str, requested_effort: str | None) -> str:
+    """Use only live controls. The model can change which thought levels exist."""
+    controls = _controls(session_result)
+    known = {row["value"] for row in controls.get("model", {}).get("options", [])}
+    model, _, suffix_level = requested_model.rpartition("-")
+    if requested_model not in known and model in known and suffix_level in EFFORT_ORDER:
+        requested_model, requested_effort = model, suffix_level
+    for key, value in (("model", requested_model), ("thought_level", requested_effort)):
+        option = controls.get(key, {})
+        choices = [row["value"] for row in option.get("options", [])]
+        if key == "thought_level" and value == "max" and choices:
+            value = choices[-1]
+        needed = key == "model" or (key in controls and bool(value))
+        action = turn.plan(needed, value in choices, option.get("currentValue") == value)
+        if action == 2:
+            raise Problem(f"Unsupported Antigravity {key}. Check the live model controls.", status=422)
+        if action == 1:
+            result = await acp.request("session/set_config_option", {
+                "sessionId": acp.session_id, "configId": key, "value": value,
+            }, timeout=30.0)
+            controls = _controls(result)
+        if needed:
+            acp.expected[key] = value
+            _readback(controls, acp.expected)
+    return requested_model
 
 
 async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_model: str,
@@ -812,6 +913,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             acp.updates.get_nowait()
 
         blocks = prompt_blocks(items or request["items"])
+        acp.mcp = mcp
+        mcp.begin_turn(acp.session_id)
         pid, pfut = acp.start_request("session/prompt", {"sessionId": acp.session_id, "prompt": blocks})
         if acp.proc and acp.proc.stdin:
             await acp.proc.stdin.drain()
@@ -821,9 +924,9 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         text = ""
         in_thinking = False
         in_writing = False
-        pending_call_ids: deque[tuple[str, str]] = deque()
         tracker = Usage()
-        last_stop_reason = None
+        ended = True
+        cancelled = False
 
         def close_thinking() -> None:
             nonlocal in_thinking
@@ -834,6 +937,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         def handle_update(u: dict) -> None:
             nonlocal text, in_thinking, in_writing
             su = u.get("sessionUpdate")
+            if su == "config_option_update" or "configOptions" in u:
+                _readback(_controls(u), acp.expected)
             if su == "agent_thought_chunk":
                 chunk = str((u.get("content") or {}).get("text") or "")
                 if chunk:
@@ -859,10 +964,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     args = u.get("args") or {}
                     if args.get("ServerName") == "freehand":
                         tname = str(args.get("ToolName") or "")
-                        cid = str(u.get("toolCallId") or "")
                         emit(event="response.status", data={"phase": "tool_args", "tool": tname})
-                        if tname and cid:
-                            pending_call_ids.append((tname, cid))
             elif su == "usage_update":
                 tu = ((u.get("_meta") or {}).get("antigravity") or {}).get("turnUsage")
                 tracker.observe(tu, used=u.get("used"), turn_key=current_turn_key)
@@ -870,13 +972,6 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         def drain_updates() -> None:
             while not acp.updates.empty():
                 handle_update(acp.updates.get_nowait())
-
-        def pop_call_id(tname: str) -> str:
-            for idx, (name, cid) in enumerate(pending_call_ids):
-                if name == tname:
-                    del pending_call_ids[idx]
-                    return cid
-            return "call_" + uuid.uuid4().hex[:24]
 
         while active_prompts:
             if control and control.interrupted.is_set():
@@ -901,10 +996,11 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                 drain_updates()
 
             if tool_task in done and not tool_task.cancelled():
-                tname, targs, cfut = tool_task.result()
+                call_id, tname, targs, cfut = tool_task.result()
+                if cfut.done() or any(f.done() for f in active_prompts):
+                    raise Problem("Antigravity stopped before tool handoff.", status=422)
                 drain_updates()
                 close_thinking()
-                call_id = pop_call_id(tname)
                 call = {"id": call_id, "type": "function",
                         "function": {"name": tname, "arguments": json.dumps(targs, ensure_ascii=False)}}
                 output = {"role": "assistant", "content": text, "tool_calls": [call]}
@@ -931,6 +1027,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     except asyncio.TimeoutError:
                         pass
                     return following, None
+                if following["items"][:len(request["items"])] != request["items"]:
+                    acp.edited = True
                 tool_blocks, user_msgs = parts
                 if user_msgs:
                     steer_blocks = prompt_blocks(user_msgs)
@@ -953,7 +1051,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                         status, detail = _error_status(msg["error"])
                         raise Problem(detail, status=status)
                     res = msg.get("result") or {}
-                    last_stop_reason = res.get("stopReason")
+                    ended = ended and res.get("stopReason") == "end_turn"
+                    cancelled = cancelled or res.get("stopReason") == "cancelled"
                     tracker.observe(res.get("usage"), turn_key=finished_pid)
                     if active_prompts:
                         current_turn_key = next(iter(active_prompts.values()))
@@ -961,7 +1060,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         drain_updates()
         close_thinking()
 
-        if (control and control.interrupted.is_set()) or last_stop_reason == "cancelled":
+        if (control and control.interrupted.is_set()) or cancelled:
             mcp.abort()
             acp.cancel()
             if active_prompts:
@@ -974,12 +1073,16 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             emit(interrupted=True)
             return request, INTERRUPTED
 
+        if not mcp.finish_turn(ended):
+            raise Problem("Antigravity returned an unfinished turn; not retried.", status=422)
         if not text:
             raise Problem("Antigravity ended without an answer. Check `agy login` and `agy usage`.", status=502)
         output = {"role": "assistant", "content": text}
         emit(result=tracker.response(output, resolved_model))
         return request, output
     finally:
+        acp.mcp = None
+        mcp.abort()
         if control is not None:
             control.in_query = False
             control.in_handoff = False
@@ -1043,6 +1146,8 @@ async def run(request: dict, control: _Control | None = None) -> None:
                         request = previous
                         break
                     request = await read()
+                    if turn.boundary(True, acp.edited, False, False) == 1:
+                        break
                     if output is INTERRUPTED:
                         items = interrupted_suffix(previous, request)
                         if not items:
