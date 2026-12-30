@@ -36,6 +36,7 @@ def problem(cfg: dict) -> str | None:
 
 
 class Bridge(agy.Bridge):
+    antigravity = False
     module = 'freehand.vibe_bridge'
     label = 'Mistral Vibe'
     install = INSTALL

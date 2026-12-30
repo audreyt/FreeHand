@@ -19,6 +19,7 @@ import time
 import traceback
 
 from . import acp_binding, agy_turn as turn
+from .runtime import agy, agy_policy
 
 
 INTERRUPTED = object()
@@ -45,14 +46,8 @@ BUILTIN_DENY = [
     "swarm(*)", "send_message(*)", "view_file(*)", "create_file(*)",
 ]
 FREEHAND_ROUTING_HEADER = (
-    "You are running inside Freehand. Freehand owns the real workspace and executes all tools.\n"
-    "CRITICAL RULES:\n"
-    "- Never call Antigravity built-in tools (run_command, read_file, write_file, edit_file, "
-    "search_web, browser, invoke_subagent, etc.) — they are disabled and will be denied.\n"
-    "- Use ONLY the MCP tools exposed by the `freehand` MCP server (such as `bash`, "
-    "`request_user_input`, or any other declared Freehand tool) for every action.\n"
-    "- Your own working directory is an empty sandbox; all user files live in the workspace "
-    "accessed through Freehand's tools."
+    "Freehand owns the workspace and executes tools. "
+    "Its tools are available through the freehand MCP server."
 )
 
 
@@ -406,10 +401,17 @@ def _eager(spec: dict, enabled: bool) -> bool:
                       isinstance(props, dict) and "toolSummary" in props)
 
 
+class Delivery(concurrent.futures.Future):
+    def __init__(self, invalid: str | None):
+        super().__init__()
+        self.invalid = invalid
+
+
 class FreehandMCPServer:
     """Loopback-only Streamable HTTP MCP server bridging `agy acp` tool calls to Freehand."""
 
     scoped = False
+    antigravity = True
 
     def __init__(self, loop: asyncio.AbstractEventLoop, tool_specs: list[dict], control: _Control | None = None):
         self.loop = loop
@@ -508,12 +510,13 @@ class FreehandMCPServer:
                 return None
             del self._grants[cid]
             self._deliveries.add(delivery)
-            # A rejected call consumes its permission too. Send the schema error back over MCP
-            # so the model can correct its own arguments, without dispatching anything to the host.
+            # Record the schema failure separately from editable assistant messages. The
+            # host counts the call and returns the error without invoking the tool.
             error = _validate_tool_args(self.tool_specs[name], args)
-            if error:
+            action = agy_policy.delivery(self.antigravity, not error)
+            if action == 2:
                 raise ValueError(error)
-            future = concurrent.futures.Future()
+            future = Delivery(f"Invalid arguments for {name}: {error}; nothing was run." if action == 1 else None)
             self._active_futures.add(future)
             self.loop.call_soon_threadsafe(self._queue_live, cid, name, args, future)
             return future
@@ -633,7 +636,7 @@ class FreehandMCPServer:
                         self._send(200, {
                             "jsonrpc": "2.0",
                             "id": mid,
-                            "result": {"content": blocks, "isError": False},
+                            "result": {"content": blocks, "isError": bool(cfut.invalid)},
                         })
                     except Exception:
                         self._send(200, {
@@ -775,6 +778,11 @@ class ACPClient:
 
     label = "Antigravity"
     prefix = ""
+
+    def check_initialize(self, result):
+        info = result.get("agentInfo") if isinstance(result, dict) else None
+        if not agy.supported(info.get("version") if isinstance(info, dict) else None):
+            raise Problem("Could not verify ACP agentInfo.version. " + agy.INSTALL)
 
     def command(self):
         ensure_isolated_settings()
@@ -998,6 +1006,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             await acp.proc.stdin.drain()
         active_prompts: dict[asyncio.Future, int] = {pfut: pid}
         current_turn_key = pid
+        single = True
+        refused = False
 
         text = ""
         in_thinking = False
@@ -1101,6 +1111,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                         "function": {"name": tname, "arguments": json.dumps(targs, ensure_ascii=False)}}
                 output = {"role": "assistant", "content": text, "tool_calls": [call]}
                 response = tracker.response(output, resolved_model)
+                if cfut.invalid:
+                    response["invalid"] = cfut.invalid
                 emit(result=response)
                 if control is not None:
                     control.in_handoff = True
@@ -1126,6 +1138,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     return following, None
                 tool_blocks, user_msgs = parts
                 if user_msgs:
+                    single = False
                     steer_blocks = prompt_blocks(user_msgs)
                     spid, spfut = acp.start_request("session/prompt", {"sessionId": acp.session_id, "prompt": steer_blocks})
                     if acp.proc and acp.proc.stdin:
@@ -1148,6 +1161,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     res = msg.get("result")
                     res = res if isinstance(res, dict) else {}
                     reason = res.get("stopReason")
+                    refused = refused or reason == "refusal"
                     code = turn.stop(reason == "end_turn", reason == "max_tokens", reason == "cancelled")
                     valid = valid and code in (1, 2)
                     limited = limited or code == 2
@@ -1168,6 +1182,10 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                 control.interrupted.clear()
             emit(interrupted=True)
             return request, INTERRUPTED
+        if agy_policy.refusal(mcp.antigravity, refused, single, stable):
+            emit(result={**tracker.response({}, resolved_model), "refusal": {"type": "refusal"},
+                         "stop_reason": "refusal"})
+            return None, None
         if outcome not in (1, 2):
             raise Problem("ACP returned an unfinished turn; not retried.", status=422)
         if not text and outcome == 1:
@@ -1207,11 +1225,12 @@ async def run(request: dict, control: _Control | None = None, dialect=None) -> N
             acp = client(cli, cwd, {spec["name"] for spec in tool_specs}, loop)
             try:
                 await acp.start()
-                await acp.request("initialize", {
+                initialized = await acp.request("initialize", {
                     "protocolVersion": 1,
                     "clientCapabilities": {},
                     "clientInfo": {"name": "freehand", "version": "0.1.6"},
                 }, timeout=30.0)
+                acp.check_initialize(initialized)
                 mcp_servers = (
                     [{
                         "type": "http",

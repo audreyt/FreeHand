@@ -1,18 +1,21 @@
+# not Bend: Freehand stdlib CLI and version decoding; eligibility comes from agy_policy.
 """Google Antigravity CLI (`agy acp`) owns the login. Pure stdlib ACP transport."""
 from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shutil
+import subprocess
 import sys
 
 try:
-    from . import copilot
+    from . import agy_policy, copilot
 except ImportError:
-    import copilot
+    import agy_policy, copilot
 
-INSTALL = "Install Google Antigravity CLI (`agy`) and sign in with `agy login`."
-CONFIG_ERROR = "Antigravity uses `agy login`, not an API key, gateway or request overrides."
+INSTALL = "Install Google Antigravity CLI (`agy`) 1.6.4 or newer and sign in with `agy login`."
+CONFIG_ERROR = "Antigravity uses `agy login`, not an API key, gateway, request overrides or max_output_tokens."
 API_BASE = "https://antigravity.google"
 DEFAULT_MODELS = ["gemini-4-neon", "gemini-helium", "gemini-4-carbon", "gemini-4-hydrogen"]
 DEFAULT_EFFORTS: dict[str, list[str]] = {
@@ -42,14 +45,41 @@ def find_cli() -> str | None:
     return None
 
 
-def valid(cfg: dict, base: str = API_BASE) -> bool:
+def supported(version: object) -> bool:
+    # agy --version and initialize.agentInfo.version both return a release triple.
+    if not isinstance(version, str):
+        return False
+    match = re.fullmatch(r"v?([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})", version.strip())
+    return bool(match and agy_policy.supported(*(int(n) for n in match.groups())))
+
+
+def cli_env(cli: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI")}
+    env["FREEHAND_AGY_BIN"] = cli
+    env.setdefault("AGY_CLI_AUTO_COMPACT_OVERRIDE", "99%")
+    return env
+
+
+def cli_problem(cli: str) -> str | None:
+    try:
+        out = subprocess.run([cli, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, timeout=5, check=True, env=cli_env(cli))
+        if supported(out.stdout.decode("ascii")):
+            return None
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        pass
+    return "Could not verify agy --version. " + INSTALL
+
+
+def valid(cfg: dict, base: str = API_BASE, *, internal: bool = False) -> bool:
     cap = cfg.get("max_output_tokens")
     return (
         cfg.get("auth") in (None, "auto")
         and not cfg.get("api_key_env")
         and not cfg.get("gateway")
         and not cfg.get("request_extra")
-        and (cap is None or (type(cap) is int and cap > 0))
+        and agy_policy.cap(base == API_BASE, internal, cap is None, type(cap) is int and cap > 0)
         and (cfg.get("api_base") or base).rstrip("/") == base
     )
 
@@ -57,9 +87,8 @@ def valid(cfg: dict, base: str = API_BASE) -> bool:
 def problem(cfg: dict) -> str | None:
     if not valid(cfg):
         return CONFIG_ERROR
-    if not find_cli():
-        return INSTALL
-    return None
+    cli = find_cli()
+    return cli_problem(cli) if cli else INSTALL
 
 
 class Bridge(copilot.Bridge):
@@ -68,7 +97,8 @@ class Bridge(copilot.Bridge):
     install = INSTALL
     supports_interrupt = True
     default_error_status = 502
-    idle_seconds = 600  # Long shell commands can keep an MCP result pending between model requests.
+    idle_seconds = 600
+    antigravity = True
 
     def account_identity(self) -> None:
         return None  # `agy` manages its own OAuth credential store.
@@ -77,11 +107,10 @@ class Bridge(copilot.Bridge):
         cli = find_cli()
         if not cli:
             raise copilot.CopilotError(INSTALL)
-        # Never allow ambient Gemini/Vertex API keys to override the `agy login` session.
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI")}
-        env["FREEHAND_AGY_BIN"] = cli
-        return sys.executable, env
+        issue = cli_problem(cli)
+        if issue:
+            raise copilot.CopilotError(issue)
+        return sys.executable, cli_env(cli)
 
 
 _efforts: dict[str, list[str]] = {}

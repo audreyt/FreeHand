@@ -1,3 +1,4 @@
+# not Bend: adapt Freehand response and compaction fields to the provider interface.
 """Model providers: how the transcript is sent to an API and how the reply is added back to it.
 
 Each provider keeps the transcript in its own API's native format, so what the model edits in transcript.json is what
@@ -2003,7 +2004,9 @@ class ACPChat(Chat):
             import agy, copilot, vibe
         adapter = vibe if self.name == MISTRAL_VIBE else agy
         cfg = agent.cfg
-        if not adapter.valid(cfg):
+        valid = (agy.valid(cfg, internal=bool(getattr(agent, "_compacting", False)))
+                 if adapter is agy else vibe.valid(cfg))
+        if not valid:
             raise HTTPStatusError(400, adapter.CONFIG_ERROR)
         if self.bridge is None:
             self.bridge = adapter.Bridge()
@@ -2046,6 +2049,13 @@ class ACPChat(Chat):
 class Antigravity(ACPChat):
     name = ANTIGRAVITY
     api_base = "https://antigravity.google"
+
+    def digest(self, resp, keep_reasoning=True):
+        items, calls, text = super().digest(resp, keep_reasoning)
+        for call in calls:
+            if resp.get("invalid"):
+                call["invalid"] = resp["invalid"]
+        return items, calls, text
 
 
 class MistralVibe(ACPChat):

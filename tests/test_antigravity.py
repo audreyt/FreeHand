@@ -23,7 +23,7 @@ PNG_DATA_URL = "data:image/png;base64," + base64.b64encode(PNG_1X1).decode()
 
 def test_agy_config_validation_rejects_keys_gateways_and_overrides():
     assert agy.valid({})
-    assert agy.valid({"auth": "auto", "api_base": "https://antigravity.google", "max_output_tokens": 4096})
+    assert not agy.valid({"auth": "auto", "api_base": "https://antigravity.google", "max_output_tokens": 4096})
     assert not agy.valid({"auth": "api_key"})
     assert not agy.valid({"api_key_env": "GEMINI_API_KEY"})
     assert not agy.valid({"gateway": {"api_base": "http://127.0.0.1:4000/v1"}})
@@ -35,7 +35,7 @@ def test_agy_config_validation_rejects_keys_gateways_and_overrides():
 
 def test_agy_bridge_launch_strips_ambient_google_api_keys(monkeypatch, tmp_path):
     fake_agy = tmp_path / "agy"
-    fake_agy.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_agy.write_text("#!/bin/sh\necho 1.6.6\n", encoding="utf-8")
     fake_agy.chmod(0o755)
     monkeypatch.setenv("FREEHAND_AGY_BIN", str(fake_agy))
     monkeypatch.setenv("GEMINI_API_KEY", "secret-gemini")
@@ -287,6 +287,13 @@ def test_provider_convert_usage_and_error_handling(monkeypatch, status):
     prov = providers.Antigravity()
     prov.bridge = FakeBridge()
     res = prov.send(FakeAgent(), None, "antigravity")
+    summary = FakeAgent()
+    summary.cfg = {**summary.cfg, "max_output_tokens": 16384}
+    with pytest.raises(providers.HTTPStatusError) as denied:
+        prov.send(summary, None, "antigravity")
+    assert denied.value.status == 400 and "max_output_tokens" in denied.value.body
+    summary._compacting = True
+    assert prov.send(summary, None, "antigravity")["status"] == status
     assert res["usage"] == {
         "input_tokens": 150,
         "input_tokens_details": {"cached_tokens": 40, "cache_write_tokens": 10},
@@ -313,6 +320,7 @@ def test_provider_convert_usage_and_error_handling(monkeypatch, status):
 def test_connections_ui_and_cli_integration(monkeypatch, tmp_path):
     monkeypatch.setenv("FREEHAND_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(agy, "find_cli", lambda: "/usr/local/bin/agy")
+    monkeypatch.setattr(agy, "cli_problem", lambda cli: None)
 
     assert session.DEFAULT_MODELS[providers.ANTIGRAVITY] == "gemini-4-neon"
     assert session.credentials_problem({"provider": providers.ANTIGRAVITY}) is None
@@ -451,13 +459,16 @@ def test_partial_turn_is_never_a_final_response(monkeypatch, stop):
 
         acp.start_request = start
         task = agy_bridge.query(acp, {"items": [{"role": "user", "content": "hello"}]}, mcp, "neon")
-        if stop in ("end_turn", "max_tokens", "cancelled"):
+        if stop in ("end_turn", "max_tokens", "cancelled", "refusal"):
             await task
         else:
             with pytest.raises(agy_bridge.Problem, match="unfinished"):
                 await task
         results = [e["result"] for e in events if "result" in e]
-        assert len(results) == (1 if stop in ("end_turn", "max_tokens") else 0)
+        assert len(results) == (1 if stop in ("end_turn", "max_tokens", "refusal") else 0)
+        if stop == "refusal":
+            assert results[0]["output"] == {}
+            assert results[0]["refusal"] == {"type": "refusal"}
         if stop == "end_turn":
             assert results[0]["status"] == "completed"
             assert results[0].get("incomplete_details") is None
@@ -512,6 +523,8 @@ def test_turn_handoff_keeps_pair_and_reopens_only_after_edit(monkeypatch, edit):
             await super().close()
 
         async def request(self, method, params, timeout):
+            if method == "initialize":
+                return {"agentInfo": {"version": "1.6.6"}}
             return {"sessionId": f"s{self.idx}", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 
@@ -603,9 +616,12 @@ def test_rejected_background_arguments_leave_no_unmatched_grant():
         valid = {"command": "echo ok", "background": True}
         malformed = {**valid, "description": "extra"}
         assert server.grant(permission(malformed)) == "once"
-        with pytest.raises(ValueError, match="description"):
-            server.enqueue(8, "bash", malformed)
+        attempt = server.enqueue(8, "bash", malformed)
         assert server.enqueue(9, "bash", malformed) is None
+        cid, name, args, future = await asyncio.wait_for(server.pending.get(), 2)
+        assert (cid, name, args) == ("c1", "bash", malformed)
+        assert attempt is future and "description" in future.invalid
+        future.set_result(future.invalid)
         assert server.pending.empty()
         assert server.grant(permission(valid, cid="retry")) == "once"
         result = server.enqueue(9, "bash", valid)
@@ -614,3 +630,52 @@ def test_rejected_background_arguments_leave_no_unmatched_grant():
         assert server.enqueue(10, "bash", valid) is None
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("version,ok", [("1.6.4", True), ("1.6.6", True), ("1.10.0", True), ("2.0.0", True),
+                                       ("1.6.3", False), ("1.6.4-rc1", False), ("?", False), ("", False)])
+def test_version_checked_in_both_transports(tmp_path, monkeypatch, version, ok):
+    executable = tmp_path / "agy"
+    executable.write_text(f"#!/bin/sh\ntest \"$1\" = --version || exit 1\necho '{version}'\n")
+    executable.chmod(0o700)
+    monkeypatch.setenv("FREEHAND_AGY_BIN", str(executable))
+    monkeypatch.delenv("AGY_CLI_AUTO_COMPACT_OVERRIDE", raising=False)
+    assert (agy.problem({}) is None) == ok
+    init = {"agentInfo": {"version": version}}
+    loop = asyncio.new_event_loop()
+    try:
+        client = agy_bridge.ACPClient("unused", ".", set(), loop)
+        with pytest.raises(agy_bridge.Problem, match="agentInfo"):
+            client.check_initialize({})
+        if ok:
+            client.check_initialize(init)
+            assert agy.Bridge().launch()[1]["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "99%"
+            monkeypatch.setenv("AGY_CLI_AUTO_COMPACT_OVERRIDE", "85%")
+            assert agy.Bridge().launch()[1]["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "85%"
+        else:
+            with pytest.raises(agy_bridge.Problem, match="agentInfo"):
+                client.check_initialize(init)
+            with pytest.raises(copilot.CopilotError, match="1.6.4"):
+                agy.Bridge().launch()
+    finally:
+        loop.close()
+
+
+def test_only_agy_suspends_idle_during_handoff(monkeypatch):
+    from io import StringIO
+    from types import SimpleNamespace
+    from freehand.runtime import vibe
+
+    for adapter in (agy, vibe, copilot):
+        bridge = adapter.Bridge()
+        monkeypatch.setattr(bridge, "start", lambda: None)
+        bridge.process = SimpleNamespace(stdin=StringIO())
+        try:
+            for pending in (False, True, False):
+                result = {"output": {"tool_calls": [{"id": "1"}] if pending else []}}
+                bridge.events.put({"result": result})
+                assert bridge.request("call", timeout=2) == result
+                assert (bridge.idle is None) == (pending and adapter is agy)
+        finally:
+            bridge.process = None
+            bridge.close()

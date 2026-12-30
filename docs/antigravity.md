@@ -4,7 +4,7 @@ This experimental terminal provider uses the installed Google Antigravity CLI (`
 Protocol (ACP) with Freehand-owned MCP tools. It is separate from the Gemini API key and Vertex AI providers and
 requires no extra Python packages. Results are not directly comparable with Freehand’s API benchmarks.
 
-Install Google Antigravity CLI (`agy`) and sign in through `agy`:
+Install Google Antigravity CLI (`agy`) 1.6.4 or newer and sign in through `agy`:
 
 ```sh
 agy login
@@ -24,7 +24,9 @@ depend on your Antigravity account and CLI version.
 
 Freehand runs the ACP adapter in a separate Python process. The adapter strips ambient `GEMINI_API_KEY`,
 `GOOGLE_API_KEY`, and `GOOGLE_GENAI_USE_VERTEXAI` environment variables and rejects custom endpoints, API keys,
-gateways, and `request_extra`.
+gateways, `request_extra` and user-specified `max_output_tokens`. The CLI does not enforce an output cap.
+Freehand's internal compaction requests can still set a summary budget. Both `agy --version` and the ACP
+`initialize` response must report a supported release before the bridge opens a session.
 
 Freehand starts `agy acp --agent freehand` in a private temporary workspace. The local profile requests no
 built-in tools (`tools: []`), disables customization inheritance and asks agy to exclude default components.
@@ -35,7 +37,10 @@ MCP server does not run shell commands. **Freehand still runs commands with your
 providers.
 
 Tool results, harness status notes, and follow-up messages reuse the warm ACP session while the transcript prefix,
-tools, model, prompt, and effort match. A transcript edit, model change, or expired worker triggers a clean replay.
+tools, model, prompt, and effort match. The ten-minute idle timer pauses while Freehand owes a tool result.
+A transcript edit, model change, or expired worker triggers replay as JSON lines in a user message, not native
+message boundaries. The bridge appends a short routing note and the Freehand prompt. It defaults
+`AGY_CLI_AUTO_COMPACT_OVERRIDE` to `99%` unless you set it. This delays but cannot disable agy's own compaction.
 Inline PNG, JPEG, WebP, and GIF images are passed as ACP image blocks; remote image URLs are rejected. Freehand
 still saves its own session history and traces.
 
@@ -55,13 +60,17 @@ send to MCP. The bridge removes only that extra field from the permission before
 from a delivery, or from permissions for tools that declare `toolSummary`. The command, `description`, `timeout_s`
 and `background` must match exactly. A successful match consumes the grant and delivery ID before dispatch.
 
+If an authorized call to a declared tool fails schema validation, Freehand records the call and its error,
+counts the attempt and never runs it. A corrected call needs its own permission.
+
 When a tool edits earlier history, the next model call starts a fresh ACP session with the edited transcript,
 including the tool call and its result. Freehand does not re-execute that command. Unedited tool round trips
 continue on the current session. There is no separate `context_apply` tool.
 
 An explicit `max_tokens` stop with no unresolved permissions or deliveries reports `incomplete` with reason
 `max_output_tokens`. Freehand’s own loop decides when to continue. Cancellation remains an interruption;
-missing or unknown stop reasons, refusals and `max_turn_requests` do not trigger automatic continuation.
+a settled single-prompt `refusal` reports `stopped_refusal` without retaining the partial answer. Mixed refusals,
+missing or unknown stop reasons and `max_turn_requests` stop with an error rather than continuing.
 
 ## Regenerating the decision module
 
@@ -75,6 +84,10 @@ b2r --structural --python --read-back --require-core --kernel proofs/agy/kernel.
 cmp out/agy/python/kernel.py src/freehand/agy_turn.py
 b2r verify proofs/agy/kernel.bend --proof antt --require-core --mutations proofs/agy/mutants \
   --compare native,wasm,rust,python --workers 3 --release --receipt out/agy-receipt.json
+b2r --structural --python --read-back --require-core --kernel policy/agy/kernel.bend --out out/agy-policy
+cmp out/agy-policy/python/kernel.py src/freehand/runtime/agy_policy.py
+b2r verify policy/agy/kernel.bend --proof antt --require-core --mutations policy/agy/mutants \
+  --compare native,wasm,rust,python --workers 3 --release --receipt out/agy-policy-receipt.json
 ```
 
 Neither tool is used at runtime. The proofs concern the Bend functions, not the transport or generated Python.

@@ -132,7 +132,6 @@ def test_max_tokens_without_text_emits_incomplete_while_end_turn_rejects_empty(m
     {"result": {"stopReason": None}},
     {"result": {"stopReason": ""}},
     {"result": {"stopReason": "max_turn_requests"}},
-    {"result": {"stopReason": "refusal"}},
     {"result": {"stopReason": "max_output_tokens"}},
     {"result": {"stopReason": "length"}},
     {"result": {"stopReason": "MAX_TOKENS"}},
@@ -403,11 +402,12 @@ def test_providers_antigravity_preserves_incomplete_and_converts_usage():
     assert any(ev == "response.output_text.delta" for ev, _ in events)
 
 
-def _write_fake_agy_cli(tmp_path: Path, script_turns: list[dict], log_path: Path) -> Path:
+def _write_fake_agy_cli(tmp_path: Path, script_turns: list[dict], log_path: Path, on_prompt="") -> Path:
     cli = tmp_path / "fake-agy"
     cli.write_text(
         f"#!{sys.executable}\n"
         "import json, sys\n"
+        "if '--version' in sys.argv: print('1.6.6'); sys.exit(0)\n"
         f"TURNS = {json.dumps(script_turns)}\n"
         f"LOG = {str(log_path)!r}\n"
         "state = {'sessions': 0, 'prompts': []}\n"
@@ -425,8 +425,10 @@ def _write_fake_agy_cli(tmp_path: Path, script_turns: list[dict], log_path: Path
         "    method = msg.get('method')\n"
         "    mid = msg.get('id')\n"
         "    if method == 'initialize':\n"
-        "        send({'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': 1}})\n"
+        "        send({'jsonrpc': '2.0', 'id': mid, 'result': "
+        "{'protocolVersion': 1, 'agentInfo': {'version': '1.6.6'}}})\n"
         "    elif method == 'session/new':\n"
+        "        servers = msg['params']['mcpServers']\n"
         "        state['sessions'] += 1\n"
         "        save()\n"
         "        send({'jsonrpc': '2.0', 'id': mid, 'result': {\n"
@@ -435,6 +437,7 @@ def _write_fake_agy_cli(tmp_path: Path, script_turns: list[dict], log_path: Path
         "                               'options': [{'value': 'gemini-4-neon'}]}],\n"
         "        }})\n"
         "    elif method == 'session/prompt':\n"
+        f"{on_prompt}\n"
         "        idx = len(state['prompts'])\n"
         "        state['prompts'].append(msg['params']['prompt'])\n"
         "        save()\n"
@@ -532,11 +535,13 @@ def test_native_agent_loop_continues_after_antigravity_max_tokens(monkeypatch, t
     assert "max_output_tokens" in acp_log["prompts"][1][0]["text"]
 
 
-def test_native_agent_loop_fails_without_retry_on_malformed_stop(monkeypatch, tmp_path):
-    """Non-max_tokens abnormal stop (refusal) fails cleanly with no automatic retry."""
+@pytest.mark.parametrize("reason,status", [("refusal", "stopped_refusal"), ("unknown", "error"),
+                                            ("max_turn_requests", "error")])
+def test_native_agent_loop_fails_without_retry_on_abnormal_stop(monkeypatch, tmp_path, reason, status):
+    """A known refusal is distinct from a malformed stop or a per-turn request limit."""
     log_path = tmp_path / "acp_log.json"
     fake_cli = _write_fake_agy_cli(tmp_path, [
-        {"text": "partial", "stop": "refusal", "usage": {"inputTokens": 50, "outputTokens": 10}},
+        {"text": "partial", "stop": reason, "usage": {"inputTokens": 50, "outputTokens": 10}},
     ], log_path)
     _configure_antigravity_env(monkeypatch, tmp_path, fake_cli)
 
@@ -554,9 +559,10 @@ def test_native_agent_loop_fails_without_retry_on_malformed_stop(monkeypatch, tm
     finally:
         agent.provider.close()
 
-    assert rc != 0
+    assert rc == (0 if status == "stopped_refusal" else 1)
     m = meta(h)
-    assert m["status"] == "error"
+    assert m["status"] == status
+    assert "partial" not in json.dumps(transcript(h))
     acp_log = json.loads(log_path.read_text(encoding="utf-8"))
     assert len(acp_log["prompts"]) == 1
 
@@ -590,3 +596,43 @@ def test_query_delegates_decision_to_agy_turn_kernel(monkeypatch):
         mp.setattr(acp_bridge.turn, "stop", lambda ended, limited, cancelled: 0)
         with pytest.raises(acp_bridge.Problem, match="unfinished"):
             _run(run_once())
+
+
+def test_invalid_handoff_is_recorded_once_then_corrected(monkeypatch, tmp_path):
+    """Exercise actual MCP, bridge, digest and headless loop. A valid command with an extra field must not run."""
+    path = tmp_path / "acp_log.json"
+    cli = _write_fake_agy_cli(tmp_path, [{"text": "done", "stop": "end_turn"}], path, on_prompt="""
+        server, = servers
+        import urllib.request
+        for n in (1, 2):
+            args = {'command': 'echo OK >> marker'}
+            if n == 1:
+                args['description'] = 'not declared in headless mode'
+            call = {'name': 'mcp_freehand_bash', 'kind': 'other', 'toolCallId': str(n), 'args': args}
+            send({'id': 100 + n, 'method': 'session/request_permission', 'params': {
+                'sessionId': msg['params']['sessionId'], 'toolCall': call,
+                'options': [{'kind': 'allow_once', 'optionId': 'once'}]}})
+            assert json.loads(next(sys.stdin))['result']['outcome']['optionId'] == 'once'
+            body = {'id': n, 'method': 'tools/call', 'params': {'name': 'bash', 'arguments': args}}
+            headers = {h['name']: h['value'] for h in server['headers']}
+            req = urllib.request.Request(server['url'], json.dumps(body).encode(), headers)
+            with urllib.request.urlopen(req, timeout=8) as r:
+                result = json.load(r)['result']
+                assert result['isError'] == (n == 1)
+""")
+    _configure_antigravity_env(monkeypatch, tmp_path, cli)
+    monkeypatch.delenv("FREEHAND_AGY_LAZY", raising=False)
+    h = make_session(tmp_path, "https://antigravity.google", provider="antigravity", model="gemini-4-neon",
+                     status_line=False, max_turns=4)
+    agent = load_runtime(h).Agent(h)
+    try:
+        assert agent.run() == 0
+    finally:
+        agent.provider.close()
+    assert meta(h)["tool_calls"] == 2
+    assert meta(h)["model_calls"] == 3
+    assert (tmp_path / "work" / "marker").read_text().splitlines() == ["OK"]
+    results = [it for it in transcript(h) if it.get("role") == "tool"]
+    assert [it["tool_call_id"] for it in results] == ["1", "2"]
+    assert "description" in results[0]["content"] and "nothing was run" in results[0]["content"]
+    assert json.loads(path.read_text())["sessions"] == 1
