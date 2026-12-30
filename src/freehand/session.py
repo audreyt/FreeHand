@@ -721,7 +721,8 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
         return None
     # A custom setting is user input, not necessarily a variable name. Show only the documented defaults.
     if name == providers.ANTHROPIC:
-        return (f"No Anthropic API key. Save one with `freehand login anthropic`, or set {env}.\n"
+        hint = "ANTHROPIC_API_KEY" if env == "ANTHROPIC_API_KEY" else "the configured key variable"
+        return (f"No Anthropic API key. Save one with `freehand login anthropic`, or set {hint}.\n"
                 "(The anthropic provider requires an API key. Claude Agent is a separate provider.)")
     if mode == "chatgpt":
         return "Not signed in with ChatGPT. Run `freehand login`."
