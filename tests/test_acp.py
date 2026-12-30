@@ -453,12 +453,18 @@ def test_cancel_while_waiting_for_model_response(peers, tmp_path):
 
 
 def test_a_client_that_does_not_read_stdout_cannot_hold_the_agent_open():
+    import fcntl
     env = {k: v for k, v in os.environ.items()
            if not any(s in k for s in ("TOKEN", "API_KEY", "SECRET", "FREEHAND_SESSION"))}
     proc = subprocess.Popen([sys.executable, "-m", "freehand", "acp"], env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        payload = b'{"jsonrpc":"2.0","id":1,"method":"unknown"}\n' * 2000
+        # On Linux with 16 or 64 KiB pages the pipe can hold all 2,000 error replies. Each
+        # reply is over 64 bytes; send enough to stall stdout without filling stdin first.
+        count = 2000
+        if hasattr(fcntl, "F_GETPIPE_SZ"):
+            count = max(count, fcntl.fcntl(proc.stdout, fcntl.F_GETPIPE_SZ) // 64 + 1)
+        payload = b'{"jsonrpc":"2.0","id":1,"method":"unknown"}\n' * count
         try:
             proc.stdin.write(payload)
             proc.stdin.flush()
