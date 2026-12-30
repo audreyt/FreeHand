@@ -538,3 +538,22 @@ def test_turn_handoff_keeps_pair_and_reopens_only_after_edit(monkeypatch, edit):
     assert ("edited" in prompts[1][0]["text"]) == edit
     if not edit:
         assert prompts[1] == [{"type": "text", "text": "next"}]
+
+
+def test_rejected_background_arguments_leave_no_unmatched_grant():
+    """A malformed first attempt must not poison a corrected command or authorize a retry."""
+    async def check():
+        spec = {"name": "bash", "parameters": {"type": "object", "required": ["command"],
+                "properties": {"command": {"type": "string"}, "background": {"type": "boolean"}},
+                "additionalProperties": False}}
+        server = agy_bridge.FreehandMCPServer(asyncio.get_running_loop(), [spec])
+        server.begin_turn("s")
+        valid = {"command": "echo ok", "background": True}
+        assert server.grant(permission({**valid, "description": "extra"})) is None
+        assert server.grant(permission(valid, cid="retry")) == "once"
+        result = server.enqueue(9, "bash", valid)
+        result.set_result("[background started]")
+        assert server.finish_turn(True)
+        assert server.enqueue(10, "bash", valid) is None
+
+    asyncio.run(check())
