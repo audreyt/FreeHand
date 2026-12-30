@@ -30,6 +30,8 @@ def config_of(settings: dict) -> dict:
 def label(config: dict) -> str:
     if config.get("provider") == providers.ANTIGRAVITY:
         return "Google Antigravity"
+    if config.get("provider") == providers.CLAUDE_AGENT:
+        return "Claude Code"
     if config.get("provider") == providers.COPILOT:
         return "GitHub Copilot"
     if config.get("gateway"):
@@ -104,6 +106,9 @@ def credential(config: dict) -> dict:
     if prov.name == providers.ANTIGRAVITY:
         from freehand.runtime import agy
         return {"source": "Antigravity CLI", "variable": "", "ready": not agy.problem(config), "saved": False}
+    if prov.name == providers.CLAUDE_AGENT:
+        from freehand.runtime import claude
+        return {"source": "Claude Code", "variable": "", "ready": not claude.problem(config), "saved": False}
     if prov.name == providers.COPILOT:
         from freehand.runtime import copilot
         return {"source": "sign-in" if copilot.ready() else "", "variable": "COPILOT_GITHUB_TOKEN",
@@ -179,6 +184,9 @@ def validate(config: Any) -> dict:
     if config["provider"] == providers.ANTIGRAVITY:
         from freehand.runtime import agy
         require(agy.valid(config), agy.CONFIG_ERROR)
+    if config["provider"] == providers.CLAUDE_AGENT:
+        from freehand.runtime import claude
+        require(claude.valid(config), claude.CONFIG_ERROR)
     if config["provider"] == providers.COPILOT:
         require(config.get("auth") in (None, "auto") and not config.get("gateway")
                 and not config.get("request_extra") and not config.get("max_output_tokens")
@@ -280,6 +288,8 @@ def mutate(request: dict) -> dict:
                 name = profiles[cid]["name"]
                 changes = {k: v for k, v in preset.items() if current.get(k) == config.get(k)}
                 config = validate({**current, **changes})
+            require(not (key or request.get("remove_key")) or config["provider"] != providers.CLAUDE_AGENT,
+                    "Use Claude Code sign-in instead of saving an API key.")
             require(not (key or request.get("remove_key")) or config["provider"] != providers.ANTIGRAVITY,
                     "Use Google Antigravity sign-in (`agy login`) instead of saving an API key.")
             require(not (key or request.get("remove_key")) or config["provider"] != providers.COPILOT,
@@ -292,7 +302,7 @@ def mutate(request: dict) -> dict:
             # Custom connections get isolated credentials unless the person explicitly shares a variable (and those
             # signed by a sign-in, Copilot's or Google's, take none).
             if (not config.get("api_key_env") and not config.get("gateway") and cid != "current"
-                    and config["provider"] not in (providers.COPILOT, providers.ANTIGRAVITY)
+                    and config["provider"] not in (providers.COPILOT, providers.ANTIGRAVITY, providers.CLAUDE_AGENT)
                     and config.get("auth") != "google"):
                 config["api_key_env"] = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
             previous = profiles.get(cid)
