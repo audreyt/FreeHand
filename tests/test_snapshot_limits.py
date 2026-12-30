@@ -463,3 +463,30 @@ def test_snapshots_caller_delegates_to_generated_policy(store, monkeypatch):
     # Breaking stage_mode to force rejection (2) proves the caller obeys snapshot_policy, not a Python copy.
     monkeypatch.setattr(snapshot_policy, "stage_mode", lambda *_args: 2)
     assert store.checkpoint("forced reject") is None and "budget" in store.disabled
+
+
+def test_deferred_refresh_allows_tools_but_keeps_checkpoint_busy(store, monkeypatch):
+    # not Bend: synchronize the snapshot thread with a simulated slow Git index refresh.
+    import threading
+
+    refreshing, release = threading.Event(), threading.Event()
+
+    def checkpoint(label):
+        store._worker.needs_refresh = True
+        return "recorded"
+
+    def refresh():
+        refreshing.set()
+        release.wait(5)
+
+    monkeypatch.setattr(store, "checkpoint", checkpoint)
+    monkeypatch.setattr(store, "_refresh_index", refresh)
+    replies = []
+    gate = store.checkpoint_async("snapshot", replies.append)
+    try:
+        assert refreshing.wait(5)
+        assert gate.wait(0) and replies == ["recorded"]
+        assert not gate.done.is_set()
+    finally:
+        release.set()
+    assert gate.done.wait(5)

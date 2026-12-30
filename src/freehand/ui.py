@@ -2504,7 +2504,8 @@ class Interactive:
         # the snapshot of the files is taken while the model is first called: commands wait for it, the model does not
         gate = self.snaps.checkpoint_async(tui.fit((asked.strip().splitlines() or [""])[0], 80), record,
                                            after=self._last_snap)
-        ready = self._last_snap = gate.done
+        self._last_snap = gate.done
+        ready = gate.ready
         self.agent.tools_gate = gate
         parts = []
         for _, data in images or []:

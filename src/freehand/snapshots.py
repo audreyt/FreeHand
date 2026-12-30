@@ -131,6 +131,8 @@ class CheckpointGate:
     def __init__(self, snapshots: Snapshots, then: Any) -> None:
         self.snapshots = snapshots
         self.then = then
+        # Tools may proceed during an index refresh. Rewind and deletion need the lock released.
+        self.ready = threading.Event()
         self.done = threading.Event()
         self.lock = threading.Lock()
         self.deadline: float | None = None
@@ -143,7 +145,7 @@ class CheckpointGate:
             if self.deadline is None:
                 self.deadline = time.monotonic() + TOOL_WAIT_S
             deadline = self.deadline
-        if self.done.wait(min(timeout, max(0, deadline - time.monotonic()))):
+        if self.ready.wait(min(timeout, max(0, deadline - time.monotonic()))):
             return True
         if time.monotonic() < deadline:
             return False
@@ -160,7 +162,7 @@ class CheckpointGate:
             self.then(commit)
         finally:
             if self.expired:  # A timed-out command must not wait for the worker to unwind.
-                self.done.set()
+                self.ready.set()
 
 
 def warm_async(workdir: Path) -> threading.Thread:
@@ -943,7 +945,7 @@ class Snapshots(_Store):
                     with gate.lock:
                         if not gate.recorded:
                             gate.finish(commit)
-                    gate.done.set()
+                    gate.ready.set()
                 if commit and getattr(self._worker, "needs_refresh", False):
                     self._refresh_index()
 
