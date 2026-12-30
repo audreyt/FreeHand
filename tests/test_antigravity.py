@@ -549,7 +549,12 @@ def test_rejected_background_arguments_leave_no_unmatched_grant():
         server = agy_bridge.FreehandMCPServer(asyncio.get_running_loop(), [spec])
         server.begin_turn("s")
         valid = {"command": "echo ok", "background": True}
-        assert server.grant(permission({**valid, "description": "extra"})) is None
+        malformed = {**valid, "description": "extra"}
+        assert server.grant(permission(malformed)) == "once"
+        with pytest.raises(ValueError, match="description"):
+            server.enqueue(8, "bash", malformed)
+        assert server.enqueue(9, "bash", malformed) is None
+        assert server.pending.empty()
         assert server.grant(permission(valid, cid="retry")) == "once"
         result = server.enqueue(9, "bash", valid)
         result.set_result("[background started]")
