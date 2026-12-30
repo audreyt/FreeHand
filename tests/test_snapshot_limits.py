@@ -71,14 +71,148 @@ def test_growth_during_add_cannot_write_a_large_blob(store, monkeypatch):
 
 def test_budget_failure_does_not_publish_a_partial_checkpoint(store, monkeypatch):
     monkeypatch.setattr(snapshots, "MAX_TURN_BYTES", 10)
+    (store.workdir / "seed").write_text("ok")
+    start = store.checkpoint("small start")
+    assert start and store.disabled is None
     for name in ["a", "b"]:
         (store.workdir / name).write_text("123456")
-    assert store.checkpoint("too much") is None and not store.entries()
+    with pytest.raises(snapshots.SnapshotLimit, match="budget"):
+        finish(store, start)
+    assert not store.has_checkpoint(start) and not store.entries()
     assert "budget" in store.disabled
-    (store.workdir / "b").unlink()
-    assert store.checkpoint("small")
-    (store.workdir / "b").write_text("654321")
-    assert store.checkpoint("only six new bytes")
+    # Next turn recovers by omitting pre-existing over-budget files instead of disabling undo forever.
+    recovered = store.checkpoint("recover")
+    assert recovered and store.disabled is None
+    assert store._git("ls-tree", "--name-only", recovered).splitlines() == ["seed"]
+    assert (store.workdir / "a").read_text() == "123456" and (store.workdir / "b").read_text() == "123456"
+
+
+def test_turn_start_overflow_omits_largest_files_safely_and_keeps_undo_on(store, monkeypatch):
+    monkeypatch.setattr(snapshots, "MAX_TURN_BYTES", 10)
+    small = store.workdir / "small.txt"
+    big1 = store.workdir / "big1.bin"
+    big2 = store.workdir / "big2.bin"
+    small.write_text("abcd")
+    big1.write_bytes(b"1" * 8)
+    big2.write_bytes(b"2" * 9)
+
+    start = store.checkpoint("initial overflow")
+    assert start and store.disabled is None
+    assert store._git("ls-tree", "--name-only", start).splitlines() == ["small.txt"]
+
+    small.write_text("wxyz")
+    diff = finish(store, start)
+    assert [f["path"] for f in diff["files"]] == ["small.txt"]
+    assert store.undo(require_end=True, force=True)[1] == [("M", "small.txt")]
+    assert small.read_text() == "abcd"
+    assert big1.read_bytes() == b"1" * 8 and big2.read_bytes() == b"2" * 9
+
+    second = store.checkpoint("unchanged skipped files cost zero")
+    assert second and store.entries()[-1]["bytes"] == 0
+
+    # Shrinking a previously budget-skipped file brings it back into undo coverage on the next checkpoint.
+    big1.write_bytes(b"123")
+    third = store.checkpoint("shrunk big1")
+    assert third and sorted(store._git("ls-tree", "--name-only", third).splitlines()) == ["big1.bin", "small.txt"]
+    assert big2.read_bytes() == b"2" * 9
+
+
+def test_legacy_restore_blocks_on_budget_skipped_file_in_directory(store, monkeypatch):
+    monkeypatch.setattr(snapshots, "MAX_TURN_BYTES", 10)
+    note = store.workdir / "note"
+    note.write_text("old")
+    start = store.checkpoint("before dir")
+    note.unlink()
+    note.mkdir()
+    (note / "big1.bin").write_bytes(b"1" * 8)
+    (note / "big2.bin").write_bytes(b"2" * 9)
+    assert store.checkpoint("record budget skip")
+    with pytest.raises(snapshots.SnapshotBlocked):
+        store.restore(start)
+    assert (note / "big1.bin").read_bytes() == b"1" * 8
+
+
+def test_upgrade_and_project_commits_borrow_clean_head_without_spending_budget(store, monkeypatch):
+    import subprocess
+
+    def git(*args):
+        subprocess.run([*snapshots.GIT, *snapshots.IDENTITY, *args], cwd=store.workdir, check=True)
+
+    git("init", "-q")
+    committed = store.workdir / "committed.bin"
+    same_size_dirty = store.workdir / "same.txt"
+    committed.write_bytes(b"c" * 40)
+    same_size_dirty.write_bytes(b"aaaa")
+    git("add", ".")
+    git("commit", "-qm", "base")
+
+    # Simulate a pre-#1200 store that excluded committed.bin (>1 MiB) and has no bounded-index yet.
+    assert store.checkpoint("initial")
+    exclude = store.git_dir / "info" / "exclude"
+    with exclude.open("a", encoding="utf-8") as fp:
+        fp.write("/committed.bin\n")
+    store._git("update-index", "--force-remove", "committed.bin")
+    (store.git_dir / "bounded-index").unlink()
+
+    same_size_dirty.write_bytes(b"bbbb")
+    monkeypatch.setattr(snapshots, "MAX_FILE_BYTES", 100)
+    monkeypatch.setattr(snapshots, "MAX_TURN_BYTES", 10)
+    project_index = store.workdir / ".git" / "index"
+    before = project_index.read_bytes()
+
+    upgraded = store.checkpoint("upgrade")
+    assert upgraded and store.disabled is None
+    assert sorted(store._git("ls-tree", "--name-only", upgraded).splitlines()) == ["committed.bin", "same.txt"]
+    assert store._git("show", upgraded + ":same.txt") == "bbbb"
+    assert store.entries()[-1]["bytes"] == 4
+    assert project_index.read_bytes() == before
+
+    # A later project commit (e.g. git pull) larger than MAX_TURN_BYTES is also borrowed at zero budget.
+    pulled = store.workdir / "pulled.bin"
+    pulled.write_bytes(b"p" * 50)
+    git("add", "pulled.bin")
+    git("commit", "-qm", "pull")
+    before = project_index.read_bytes()
+
+    after_pull = store.checkpoint("after pull")
+    assert after_pull and store.disabled is None
+    assert "pulled.bin" in store._git("ls-tree", "--name-only", after_pull).splitlines()
+    assert store.entries()[-1]["bytes"] == 0
+    assert project_index.read_bytes() == before
+
+
+def test_borrow_head_in_subdirectory_and_autocrlf_fallback(tmp_path, monkeypatch):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    sub = repo / "sub"
+    sub.mkdir(parents=True)
+
+    def git(*args):
+        subprocess.run([*snapshots.GIT, *snapshots.IDENTITY, *args], cwd=repo, check=True)
+
+    git("init", "-q")
+    git("config", "core.autocrlf", "true")
+    (sub / "asset.bin").write_bytes(b"x" * 40)
+    git("add", ".")
+    git("commit", "-qm", "sub base")
+
+    store = Snapshots(session.create(sub, interactive=True), sub)
+    assert store.checkpoint("initial")
+    (sub / "added.bin").write_bytes(b"y" * 45)
+    git("add", "sub/added.bin")
+    git("commit", "-qm", "add in sub")
+
+    monkeypatch.setattr(snapshots, "MAX_FILE_BYTES", 100)
+    monkeypatch.setattr(snapshots, "MAX_TURN_BYTES", 10)
+    project_index = repo / ".git" / "index"
+    before = project_index.read_bytes()
+
+    ckpt = store.checkpoint("sub borrow")
+    assert ckpt and store.disabled is None
+    assert sorted(store._git("ls-tree", "--name-only", ckpt).splitlines()) == ["added.bin", "asset.bin"]
+    assert store.entries()[-1]["bytes"] == 0
+    assert project_index.read_bytes() == before
 
 
 def test_no_new_snapshot_when_disk_space_is_low(store, monkeypatch):

@@ -188,6 +188,7 @@ def warm_async(workdir: Path) -> threading.Thread:
                     except BaseException:
                         # read-tree may already have seeded an index. It is not ready for reuse yet.
                         (store.git_dir / "warm-index").unlink(missing_ok=True)
+                        (store.git_dir / "warm-budget-skipped.json").unlink(missing_ok=True)
                         raise
         except (OSError, SnapshotError, session.SettingsError):
             pass  # Optional: the first turn always makes its own attempt.
@@ -337,6 +338,7 @@ class _Store:
             self._upgrade_excludes()
         if not reuse and not index.exists():
             policy.unlink(missing_ok=True)
+            self._budget_skipped_path(warm).unlink(missing_ok=True)
             self._seed_from_project(warm)
         upgrade = not reuse and not policy.exists() and index.is_file()
         remove: set[str] = set()
@@ -356,12 +358,19 @@ class _Store:
             if reuse or upgrade:
                 ignored = self._git("ls-files", "--cached", "--ignored", "--exclude-standard", "-z", warm=reuse or warm)
                 remove.update(ignored.split("\0")[:-1])
+            budget_skipped = self._load_budget_skipped(warm=reuse or warm)
             if reuse:
                 cached.replace(index)
+                warm_skipped = self._budget_skipped_path(warm=True)
+                if warm_skipped.is_file():
+                    warm_skipped.replace(self._budget_skipped_path(warm=False))
+                else:
+                    self._budget_skipped_path(warm=False).unlink(missing_ok=True)
         except (SnapshotError, OSError):
             if not reuse:
                 raise
             cached.unlink(missing_ok=True)
+            self._budget_skipped_path(warm=True).unlink(missing_ok=True)
             self._check_expired()
             return self._stage_changes(warm, paths)
 
@@ -372,7 +381,14 @@ class _Store:
                 if path.lower().endswith(DOWNLOAD_SUFFIXES) or _too_large(self.workdir / path):
                     changes[path] = None
         added, skipped, links = [], [], {}
+        symlinks: list[tuple[str, Path, Path]] = []
+        regular: dict[str, tuple[Path, Path, os.stat_result]] = {}
         remaining = getattr(self._worker, "remaining", MAX_TURN_BYTES)
+        strict_budget = bool(paths) or getattr(self._worker, "strict_budget", False)
+        next_budget_skipped: dict[str, list[int]] = dict(budget_skipped) if paths else {}
+        borrowed: dict[str, tuple[str, str]] = {}
+        borrowed_bytes = 0
+        self._worker.needs_refresh = False
         with tempfile.TemporaryDirectory(prefix="stage-", dir=self.git_dir) as scratch:
             root = Path(scratch).resolve()
             for name in changes:
@@ -404,19 +420,72 @@ class _Store:
                         remove.add(path)
                     continue
                 elif stat.S_ISLNK(info.st_mode):
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.symlink_to(os.readlink(source))
+                    symlinks.append((path, source, target))
+                elif (not stat.S_ISREG(info.st_mode) or source.name.lower().endswith(DOWNLOAD_SUFFIXES)
+                      or info.st_size > MAX_FILE_BYTES):
+                    remove.add(path)
+                    skipped.append(path)
                 else:
+                    regular[path] = (source, target, info)
+            if regular:
+                borrowed = self._borrow_clean_from_head({p: info for p, (_, _, info) in regular.items()}, root)
+                for path in borrowed:
+                    borrowed_bytes += regular.pop(path)[2].st_size
+                    next_budget_skipped.pop(path, None)
+            to_stage: list[tuple[int, str, Path, Path, os.stat_result]] = []
+            for path, (source, target, info) in regular.items():
+                stamp = [info.st_size, info.st_mtime_ns]
+                if not paths and budget_skipped.get(path) == stamp:
+                    remove.add(path)
+                    skipped.append(path)
+                    next_budget_skipped[path] = stamp
+                else:
+                    to_stage.append((info.st_size, path, source, target, info))
+            total_bytes = sum(sz for sz, *_ in to_stage)
+            if total_bytes > remaining and strict_budget:
+                raise SnapshotLimit("Changes exceed the file snapshot budget. No partial checkpoint was saved.")
+            if total_bytes > remaining:
+                # Reserve headroom for the turn's end snapshot and prioritize smaller files over large binaries.
+                cap = min(remaining, MAX_TURN_BYTES // 2)
+                to_stage.sort(key=lambda item: (item[0], item[1]))
+                spent = 0
+                for sz, path, source, target, info in to_stage:
+                    self._check_expired()
+                    if spent + sz <= cap:
+                        size = self._copy_bounded(source, target, info, remaining - spent)
+                        if size is None:
+                            remove.add(path)
+                            skipped.append(path)
+                        else:
+                            spent += size
+                            added.append(f":(literal){path}\0")
+                            next_budget_skipped.pop(path, None)
+                    else:
+                        remove.add(path)
+                        skipped.append(path)
+                        next_budget_skipped[path] = [info.st_size, info.st_mtime_ns]
+                remaining -= spent
+            else:
+                for _, path, source, target, info in to_stage:
+                    self._check_expired()
                     size = self._copy_bounded(source, target, info, remaining)
                     if size is None:
                         remove.add(path)
                         skipped.append(path)
                         continue
                     remaining -= size
+                    added.append(f":(literal){path}\0")
+                    next_budget_skipped.pop(path, None)
+            for path, source, target in symlinks:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(os.readlink(source))
                 added.append(f":(literal){path}\0")
             if remove:
                 self._git("update-index", "--force-remove", "-z", "--stdin", warm=warm,
                           stdin="".join(p + "\0" for p in remove))
+            if borrowed:
+                self._git("update-index", "-z", "--index-info", warm=warm,
+                          stdin="".join(f"{mode} {oid}\t{path}\0" for path, (mode, oid) in borrowed.items()))
             for path, head in links.items():
                 self._git("update-index", "--add", "--replace", "--cacheinfo", "160000", head, path, warm=warm)
             # Explicit paths: a new file arriving during the scan must not bypass the budget. Git may read
@@ -427,10 +496,174 @@ class _Store:
                 self._keep_uncommitted({row[len(":(literal)"):-1] for row in added}, warm)
         if not warm and not policy.exists():
             policy.touch()
+        self._save_budget_skipped(next_budget_skipped, warm=warm)
+        if borrowed:
+            # Populating stat entries prevents every subsequent scan from re-hashing borrowed blobs.
+            if warm or borrowed_bytes <= MAX_TURN_BYTES:
+                self._git("update-index", "-q", "--refresh", check=False, warm=warm)
+            else:
+                self._worker.needs_refresh = True
         self._worker.bytes_read = MAX_TURN_BYTES - remaining
         if self._private:
             skipped.append(self._private.as_posix() + "/")
         return skipped
+
+    def _budget_skipped_path(self, warm: bool = False) -> Path:
+        return self.git_dir / ("warm-budget-skipped.json" if warm else "budget-skipped.json")
+
+    def _load_budget_skipped(self, warm: bool = False) -> dict[str, list[int]]:
+        try:
+            raw = json.loads(osutil.read_text(self._budget_skipped_path(warm)))
+        except (FileNotFoundError, OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            k: v for k, v in raw.items()
+            if isinstance(k, str) and isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) for x in v)
+        }
+
+    def _save_budget_skipped(self, data: dict[str, list[int]], warm: bool = False) -> None:
+        path = self._budget_skipped_path(warm)
+        if not data:
+            path.unlink(missing_ok=True)
+            return
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
+            osutil.replace(tmp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+            raise
+
+    def _refresh_index(self) -> None:
+        self._worker.needs_refresh = False
+        saved_gate = getattr(self._worker, "gate", None)
+        self._worker.gate = None
+        try:
+            self._git("update-index", "-q", "--refresh", check=False)
+        except SnapshotError:
+            pass
+        finally:
+            self._worker.gate = saved_gate
+
+    def _borrow_clean_from_head(
+            self, candidates: dict[str, os.stat_result], scratch: Path) -> dict[str, tuple[str, str]]:
+        """Reuse unchanged project-HEAD blobs from alternates without copying or spending the turn budget."""
+        if not candidates or not (self.git_dir / "objects" / "info" / "alternates").is_file():
+            return {}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["GIT_OPTIONAL_LOCKS"] = "0"
+        try:
+            head_tree = subprocess.run(
+                [*GIT, "rev-parse", "--verify", "-q", "HEAD:./"], cwd=self.workdir,
+                capture_output=True, timeout=TIMEOUT_S, env=env, text=True).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        if not head_tree:
+            return {}
+        try:
+            tree_out = self._git("ls-tree", "-r", "-z", head_tree)
+        except SnapshotTimeout:
+            raise
+        except SnapshotError:
+            return {}
+        matched: dict[str, tuple[str, str]] = {}
+        for row in tree_out.split("\0"):
+            if not row:
+                continue
+            meta, _, path = row.partition("\t")
+            if path not in candidates:
+                continue
+            parts = meta.split(" ")
+            if len(parts) != 3 or parts[1] != "blob" or parts[0] not in ("100644", "100755"):
+                continue
+            mode, _, oid = parts
+            if not osutil.WINDOWS and bool(candidates[path].st_mode & stat.S_IXUSR) != (mode == "100755"):
+                continue
+            matched[path] = (mode, oid)
+        if not matched:
+            return {}
+        borrowed: dict[str, tuple[str, str]] = {}
+        needs_exact: dict[str, tuple[str, str]] = {}
+        fast_ok = False
+        try:
+            autocrlf = subprocess.run(
+                [*GIT, "config", "--get", "core.autocrlf"], cwd=self.workdir,
+                capture_output=True, timeout=TIMEOUT_S, env=env, text=True).stdout.strip().lower()
+            if autocrlf in ("", "false"):
+                ca = subprocess.run(
+                    [*GIT, "check-attr", "--stdin", "-z", "filter", "text", "eol", "ident",
+                     "working-tree-encoding"],
+                    cwd=self.workdir, input="".join(p + "\0" for p in matched),
+                    capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, env=env)
+                di = subprocess.run(
+                    [*GIT, "-c", "core.autocrlf=false", "diff-index", "--relative", "--name-only", "-z",
+                     "HEAD", "--", "."],
+                    cwd=self.workdir, capture_output=True, encoding="utf-8", errors="replace",
+                    timeout=TIMEOUT_S, env=env)
+                if ca.returncode == 0 and di.returncode == 0:
+                    fast_ok = True
+                    dirty = {p for p in di.stdout.split("\0") if p}
+                    transformed: set[str] = set()
+                    attr_parts = ca.stdout.split("\0")[:-1]
+                    for i in range(0, len(attr_parts) - 2, 3):
+                        if attr_parts[i + 2] not in ("unspecified", "unset"):
+                            transformed.add(attr_parts[i])
+                    fast_paths = [p for p in matched if p not in dirty and p not in transformed]
+                    for p in matched:
+                        if p in transformed:
+                            needs_exact[p] = matched[p]
+                    if fast_paths:
+                        sizes_out = self._git(
+                            "cat-file", "--batch-check=%(objectsize)",
+                            stdin="\n".join(matched[p][1] for p in fast_paths) + "\n")
+                        lines = sizes_out.splitlines()
+                        if len(lines) == len(fast_paths):
+                            for p, raw in zip(fast_paths, lines):
+                                token = raw.strip()
+                                if token.isdigit() and int(token) == candidates[p].st_size:
+                                    borrowed[p] = matched[p]
+        except SnapshotTimeout:
+            raise
+        except (OSError, subprocess.SubprocessError, SnapshotError):
+            fast_ok = False
+        if not fast_ok:
+            needs_exact = matched
+        if needs_exact:
+            borrowed.update(self._verify_head_exact(needs_exact, scratch))
+        return borrowed
+
+    def _verify_head_exact(self, entries: dict[str, tuple[str, str]], scratch: Path) -> dict[str, tuple[str, str]]:
+        """Verify raw worktree bytes against HEAD blobs in a temporary index when filters or autocrlf apply."""
+        tmp_index = scratch / "borrow-index"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["GIT_INDEX_FILE"] = str(tmp_index)
+        try:
+            with self._locked():
+                self._check_expired()
+                stdin = "".join(f"{mode} {oid}\t{path}\0" for path, (mode, oid) in entries.items())
+                r1 = subprocess.run(
+                    self._command("update-index", "-z", "--index-info"), cwd=self.workdir,
+                    capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, env=env, input=stdin)
+                if r1.returncode != 0:
+                    return {}
+                self._check_expired()
+                r2 = subprocess.run(
+                    self._command("ls-files", "--modified", "-z"), cwd=self.workdir,
+                    capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, env=env)
+                if r2.returncode != 0:
+                    return {}
+            dirty = {p for p in r2.stdout.split("\0") if p}
+            return {p: val for p, val in entries.items() if p not in dirty}
+        except SnapshotTimeout:
+            raise
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        finally:
+            with contextlib.suppress(OSError):
+                tmp_index.unlink(missing_ok=True)
 
     def _copy_bounded(self, source: Path, target: Path, info: os.stat_result, remaining: int) -> int | None:
         if (not stat.S_ISREG(info.st_mode) or source.name.lower().endswith(DOWNLOAD_SUFFIXES)
@@ -578,6 +811,17 @@ def _too_large(path: Path) -> bool:
         return False
 
 
+def _is_budget_skipped(rel: str, path: Path, skipped: dict[str, list[int]]) -> bool:
+    stamp = skipped.get(rel)
+    if stamp is None:
+        return False
+    try:
+        info = path.lstat()
+        return stat.S_ISREG(info.st_mode) and [info.st_size, info.st_mtime_ns] == stamp
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def retained(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Idle time starts at the last recorded boundary, not at session creation or an undo."""
     if not entries:
@@ -694,6 +938,9 @@ class Snapshots(_Store):
                     with gate.lock:
                         if not gate.recorded:
                             gate.finish(commit)
+                    gate.done.set()
+                if commit and getattr(self._worker, "needs_refresh", False):
+                    self._refresh_index()
 
         try:
             threading.Thread(target=run, name="freehand-snapshot", daemon=True).start()
@@ -732,6 +979,8 @@ class Snapshots(_Store):
                 self.disabled = None
                 if gate:
                     gate.finish(commit)
+        if gate is None and getattr(self._worker, "needs_refresh", False):
+            self._refresh_index()
         return commit
 
     def drop(self, commit: str) -> bool:
@@ -912,6 +1161,7 @@ class Snapshots(_Store):
         if pending is None:
             return self._commit("now")
         self._worker.remaining = MAX_TURN_BYTES - pending.get("bytes", 0)
+        self._worker.strict_budget = True
         try:
             return self._commit("now")
         except SnapshotLimit as exc:
@@ -921,6 +1171,7 @@ class Snapshots(_Store):
             raise
         finally:
             del self._worker.remaining
+            del self._worker.strict_budget
 
     def diff(self, commit: str, to: str | None = None, max_chars: int = 400_000, path: str = "",
              paths: list[str] | None = None) -> dict[str, Any]:
@@ -1152,6 +1403,7 @@ class Snapshots(_Store):
         def unreadable(error: OSError) -> None:
             raise error
 
+        budget_skipped = self._load_budget_skipped()
         checked: set[Path] = set()
         try:
             for _, path in changes:
@@ -1165,7 +1417,8 @@ class Snapshots(_Store):
                 except safepath.OutsideRoot:
                     raise SnapshotError(f"Cannot restore files: {path} is reached through a link or lies outside "
                                         f"{self.workdir}. No files were changed; checkpoints were kept.") from None
-                if _too_large(target) or (target.name.lower().endswith(DOWNLOAD_SUFFIXES) and target.is_file()):
+                if (_too_large(target) or (target.name.lower().endswith(DOWNLOAD_SUFFIXES) and target.is_file())
+                        or _is_budget_skipped(path, target, budget_skipped)):
                     raise SnapshotBlocked([path])
                 # Old file paths can now be inside a repository, even when that repository is not selected.
                 for parent in target.parents:
@@ -1177,9 +1430,12 @@ class Snapshots(_Store):
                     # Do not follow links: removing a link does not remove the repository it points to.
                     for directory, children, files in os.walk(target, onerror=unreadable, followlinks=False):
                         check(Path(directory))
-                        if any(name.lower().endswith(DOWNLOAD_SUFFIXES) or _too_large(Path(directory) / name)
-                               for name in files):
-                            raise SnapshotBlocked([path])
+                        for name in files:
+                            child = Path(directory) / name
+                            rel = child.relative_to(self.workdir).as_posix()
+                            if (name.lower().endswith(DOWNLOAD_SUFFIXES) or _too_large(child)
+                                    or _is_budget_skipped(rel, child, budget_skipped)):
+                                raise SnapshotBlocked([path])
                         if osutil.WINDOWS:
                             children[:] = [d for d in children if not osutil.is_link(Path(directory) / d)]
         except OSError as exc:

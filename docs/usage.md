@@ -439,9 +439,11 @@ can overwrite your newer work. To keep both versions, copy your current files el
 before restoring, then compare the versions. Saving in your editor alone is not a backup.
 
 A turn can capture up to 100 MiB of changed regular file contents across its start and end, before compression.
-The initial scan can count the whole folder, except unchanged files borrowed from a project's Git history.
-If the limit is exceeded or disk space is low, Freehand skips the file checkpoint rather than offering a partial
-undo. This does not limit files the agent can work on.
+Unchanged files already committed in the project's Git `HEAD` are borrowed without counting against this budget.
+When pre-existing uncommitted files before a turn exceed the budget, Freehand prioritizes smaller files and leaves
+the excess largest files out of checkpoints while unchanged so undo stays active for the rest of the workspace.
+If a turn's own edits exceed the budget or disk space is low, Freehand skips that turn's file checkpoint rather
+than offering a partial undo. This does not limit files the agent can work on.
 
 Each session keeps up to 100 file checkpoints. After 30 days without a new file checkpoint or recorded turn end,
 its file history expires. Older file diffs and restores may no longer be available; your conversations and working
