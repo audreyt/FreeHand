@@ -1,0 +1,437 @@
+{
+  "format": "b2r-mutations-v1",
+  "mutations": [
+    {
+      "name": "disable",
+      "find": "host && (bound && (offered && valid))",
+      "replace": "False{}",
+      "expect": {
+        "law": "host_request"
+      }
+    },
+    {
+      "name": "native",
+      "find": "host && (bound",
+      "replace": "True{} && (bound",
+      "expect": {
+        "law": "no_native"
+      }
+    },
+    {
+      "name": "replay",
+      "find": "bound && (offered",
+      "replace": "True{} && (offered",
+      "expect": {
+        "law": "no_replay"
+      }
+    },
+    {
+      "name": "unlisted",
+      "find": "offered && valid",
+      "replace": "valid",
+      "expect": {
+        "law": "no_unlisted"
+      }
+    },
+    {
+      "name": "bad_args",
+      "find": "offered && valid",
+      "replace": "offered",
+      "expect": {
+        "law": "no_malformed"
+      }
+    },
+    {
+      "name": "force_thinking",
+      "find": "case False{} _ _:\n      0n",
+      "replace": "case False{} _ _:\n      1n",
+      "expect": {
+        "law": "no_control"
+      }
+    },
+    {
+      "name": "guess",
+      "find": "case True{} False{} _:\n      2n",
+      "replace": "case True{} False{} _:\n      0n",
+      "expect": {
+        "law": "unsupported"
+      }
+    },
+    {
+      "name": "reset",
+      "find": "case True{} True{} True{}:\n      0n",
+      "replace": "case True{} True{} True{}:\n      1n",
+      "expect": {
+        "law": "no_reset"
+      }
+    },
+    {
+      "name": "skip",
+      "find": "case True{} True{} False{}:\n      1n",
+      "replace": "case True{} True{} False{}:\n      0n",
+      "expect": {
+        "law": "set_changed"
+      }
+    },
+    {
+      "name": "discard",
+      "find": "stable && (ended && active)",
+      "replace": "False{}",
+      "expect": {
+        "law": "stable"
+      }
+    },
+    {
+      "name": "drift",
+      "find": "stable && (ended",
+      "replace": "True{} && (ended",
+      "expect": {
+        "law": "no_drift"
+      }
+    },
+    {
+      "name": "partial",
+      "find": "ended && active",
+      "replace": "active",
+      "expect": {
+        "law": "no_partial"
+      }
+    },
+    {
+      "name": "late",
+      "find": "ended && active",
+      "replace": "ended",
+      "expect": {
+        "law": "cancelled"
+      }
+    },
+    {
+      "name": "lost_quota",
+      "find": "case True{} _ _:\n      1n",
+      "replace": "case True{} _ _:\n      0n",
+      "expect": {
+        "law": "quota"
+      }
+    },
+    {
+      "name": "lost_auth",
+      "find": "case False{} True{} _:\n      2n",
+      "replace": "case False{} True{} _:\n      0n",
+      "expect": {
+        "law": "expired"
+      }
+    },
+    {
+      "name": "lost_overflow",
+      "find": "case False{} False{} True{}:\n      3n",
+      "replace": "case False{} False{} True{}:\n      0n",
+      "expect": {
+        "law": "too_large"
+      }
+    },
+    {
+      "name": "false_auth",
+      "find": "case False{} False{} False{}:\n      0n",
+      "replace": "case False{} False{} False{}:\n      2n",
+      "expect": {
+        "law": "unknown"
+      }
+    },
+    {
+      "name": "unchanged_reuses",
+      "find": "case True{} False{} _ _:\n      0n",
+      "replace": "case True{} False{} _ _:\n      1n",
+      "expect": {
+        "law": "unchanged_reuses"
+      }
+    },
+    {
+      "name": "edited_replaces",
+      "find": "case True{} True{} _ _:\n      1n",
+      "replace": "case True{} True{} _ _:\n      0n",
+      "expect": {
+        "law": "edited_replaces"
+      }
+    },
+    {
+      "name": "apply_once",
+      "find": "case True{} True{} True{} False{}:\n      2n",
+      "replace": "case True{} True{} True{} False{}:\n      1n",
+      "expect": {
+        "law": "apply_once"
+      }
+    },
+    {
+      "name": "never_loop",
+      "find": "case True{} True{} _ _:\n      1n",
+      "replace": "case True{} True{} _ _:\n      2n",
+      "expect": {
+        "law": "never_loop"
+      }
+    },
+    {
+      "name": "parked_blocks",
+      "find": "case False{} _ _ _:\n      3n",
+      "replace": "case False{} _ _ _:\n      2n",
+      "expect": {
+        "law": "parked_blocks"
+      }
+    },
+    {
+      "name": "once",
+      "find": "active && (ours && (fresh && valid))",
+      "replace": "False{}",
+      "expect": {
+        "law": "once"
+      }
+    },
+    {
+      "name": "not_twice",
+      "find": "fresh && valid",
+      "replace": "valid",
+      "expect": {
+        "law": "not_twice"
+      }
+    },
+    {
+      "name": "not_sibling",
+      "find": "ours && (fresh",
+      "replace": "True{} && (fresh",
+      "expect": {
+        "law": "not_sibling"
+      }
+    },
+    {
+      "name": "no_late",
+      "find": "active && (ours",
+      "replace": "True{} && (ours",
+      "expect": {
+        "law": "no_late"
+      }
+    },
+    {
+      "name": "invalid_call",
+      "find": "fresh && valid",
+      "replace": "fresh",
+      "expect": {
+        "law": "invalid_call"
+      }
+    },
+    {
+      "name": "append_result",
+      "find": "case False{} True{}:\n      1n",
+      "replace": "case False{} True{}:\n      0n",
+      "expect": {
+        "law": "append_result"
+      }
+    },
+    {
+      "name": "same_result",
+      "find": "case True{} True{}:\n      0n",
+      "replace": "case True{} True{}:\n      1n",
+      "expect": {
+        "law": "same_result"
+      }
+    },
+    {
+      "name": "conflict",
+      "find": "case _ False{}:\n      2n",
+      "replace": "case _ False{}:\n      1n",
+      "expect": {
+        "law": "conflict"
+      }
+    },
+    {
+      "name": "utf8_limit",
+      "find": "1024n",
+      "replace": "1025n",
+      "expect": {
+        "law": "utf8_limit"
+      }
+    },
+    {
+      "name": "frame_limit",
+      "find": "4096n",
+      "replace": "4097n",
+      "expect": {
+        "law": "frame_limit"
+      }
+    },
+    {
+      "name": "stop_interrupt",
+      "find": "    case _ _ True{}: 3n",
+      "replace": "    case _ _ True{}: 0n",
+      "expect": {
+        "law": "stop_interrupt"
+      }
+    },
+    {
+      "name": "stop_end",
+      "find": "    case True{} False{} False{}: 1n",
+      "replace": "    case True{} False{} False{}: 0n",
+      "expect": {
+        "law": "stop_end"
+      }
+    },
+    {
+      "name": "stop_limit",
+      "find": "    case False{} True{} False{}: 2n",
+      "replace": "    case False{} True{} False{}: 0n",
+      "expect": {
+        "law": "stop_limit"
+      }
+    },
+    {
+      "name": "stop_unknown",
+      "find": "    case _ _ _: 0n",
+      "replace": "    case _ _ _: 1n",
+      "expect": {
+        "law": "stop_unknown"
+      }
+    },
+    {
+      "name": "interrupt_first",
+      "find": "    case _ _ _ True{}: 3n",
+      "replace": "    case _ _ _ True{}: 0n",
+      "expect": {
+        "law": "interrupt_first"
+      }
+    },
+    {
+      "name": "no_pending",
+      "find": "    case False{} _ _ False{}: 0n",
+      "replace": "    case False{} _ _ False{}: 1n",
+      "expect": {
+        "law": "no_pending"
+      }
+    },
+    {
+      "name": "no_unknown",
+      "find": "    case True{} False{} _ False{}: 0n",
+      "replace": "    case True{} False{} _ False{}: 1n",
+      "expect": {
+        "law": "no_unknown"
+      }
+    },
+    {
+      "name": "continue_limited",
+      "find": "    case True{} True{} True{} False{}: 2n",
+      "replace": "    case True{} True{} True{} False{}: 0n",
+      "expect": {
+        "law": "continue_limited"
+      }
+    },
+    {
+      "name": "done_only",
+      "find": "    case True{} True{} False{} False{}: 1n",
+      "replace": "    case True{} True{} False{} False{}: 0n",
+      "expect": {
+        "law": "done_only"
+      }
+    },
+    {
+      "name": "reject_unknown_kind",
+      "find": "    case _ False{} False{} _ _: 0n",
+      "replace": "    case _ False{} False{} _ _: 1n",
+      "expect": {
+        "law": "reject_unknown_kind"
+      }
+    },
+    {
+      "name": "other_not_eager",
+      "find": "    case False{} False{} True{} _ _: 0n",
+      "replace": "    case False{} False{} True{} _ _: 1n",
+      "expect": {
+        "law": "other_not_eager"
+      }
+    },
+    {
+      "name": "keep_declared",
+      "find": "    case False{} True{} _ _ _: 1n",
+      "replace": "    case False{} True{} _ _ _: 0n",
+      "expect": {
+        "law": "keep_declared"
+      }
+    },
+    {
+      "name": "direct_plain",
+      "find": "    case True{} _ _ False{} _: 1n",
+      "replace": "    case True{} _ _ False{} _: 0n",
+      "expect": {
+        "law": "direct_plain"
+      }
+    },
+    {
+      "name": "direct_transport",
+      "find": "    case True{} _ _ True{} True{}: 2n",
+      "replace": "    case True{} _ _ True{} True{}: 0n",
+      "expect": {
+        "law": "direct_transport"
+      }
+    },
+    {
+      "name": "reject_summary",
+      "find": "    case True{} _ _ True{} False{}: 0n",
+      "replace": "    case True{} _ _ True{} False{}: 1n",
+      "expect": {
+        "law": "reject_summary"
+      }
+    },
+    {
+      "name": "stop_contradiction",
+      "find": "case _ _ _: 0n",
+      "replace": "case True{} True{} False{}: 1n\n    case _ _ _: 0n",
+      "expect": {
+        "law": "stop_contradiction"
+      }
+    },
+    {
+      "name": "direct_execute",
+      "find": "case True{} _ _ True{} True{}: 2n",
+      "replace": "case True{} True{} False{} True{} True{}: 1n\n    case True{} _ _ True{} True{}: 2n",
+      "expect": {
+        "law": "direct_execute"
+      }
+    },
+    {
+      "name": "host_bash",
+      "find": "enabled &&",
+      "replace": "False{} &&",
+      "expect": {
+        "law": "host_bash"
+      }
+    },
+    {
+      "name": "lazy_switch",
+      "find": "enabled &&",
+      "replace": "True{} &&",
+      "expect": {
+        "law": "lazy_switch"
+      }
+    },
+    {
+      "name": "no_other_tool",
+      "find": "bash &&",
+      "replace": "True{} &&",
+      "expect": {
+        "law": "no_other_tool"
+      }
+    },
+    {
+      "name": "no_open_schema",
+      "find": "closed &&",
+      "replace": "True{} &&",
+      "expect": {
+        "law": "no_open_schema"
+      }
+    },
+    {
+      "name": "summary_declared",
+      "find": "Bool.not(declared)",
+      "replace": "True{}",
+      "expect": {
+        "law": "summary_declared"
+      }
+    }
+  ]
+}

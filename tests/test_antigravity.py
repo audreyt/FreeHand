@@ -230,7 +230,8 @@ def test_mcp_bridge_auth_validation_and_tool_handoff():
         loop.close()
 
 
-def test_provider_convert_usage_and_error_handling(monkeypatch):
+@pytest.mark.parametrize("status", ["completed", "incomplete"])
+def test_provider_convert_usage_and_error_handling(monkeypatch, status):
     items = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "ok", "tool_calls": [
@@ -248,9 +249,11 @@ def test_provider_convert_usage_and_error_handling(monkeypatch):
     class FakeBridge:
         def request(self, op, body, *, timeout, notify, check):
             assert op == "call"
+            assert body["transcript_edits"] == 3
             notify({"event": "response.output_text.delta", "data": {"delta": "Hi"}})
             return {
                 "content": "Hi",
+                "status": status,
                 "usage": {
                     "input_tokens": 100,
                     "cache_read_input_tokens": 40,
@@ -264,6 +267,7 @@ def test_provider_convert_usage_and_error_handling(monkeypatch):
             pass
 
     class FakeAgent:
+        meta = {"transcript_edits": 3}
         cfg = {"provider": providers.ANTIGRAVITY, "model": "gemini-4-neon", "reasoning_effort": "high"}
         prompt = "sys"
         items = [{"role": "user", "content": "hi"}]
@@ -290,6 +294,7 @@ def test_provider_convert_usage_and_error_handling(monkeypatch):
         "output_tokens_details": {"reasoning_tokens": 7},
     }
     assert any(ev == "response.output_text.delta" for ev, _ in events)
+    assert events[-1][0] == "response." + status
 
     class FailingBridge:
         def request(self, *a, **kw):
@@ -446,12 +451,20 @@ def test_partial_turn_is_never_a_final_response(monkeypatch, stop):
 
         acp.start_request = start
         task = agy_bridge.query(acp, {"items": [{"role": "user", "content": "hello"}]}, mcp, "neon")
-        if stop in ("end_turn", "cancelled"):
+        if stop in ("end_turn", "max_tokens", "cancelled"):
             await task
         else:
             with pytest.raises(agy_bridge.Problem, match="unfinished"):
                 await task
-        assert any("result" in e for e in events) == (stop == "end_turn")
+        results = [e["result"] for e in events if "result" in e]
+        assert len(results) == (1 if stop in ("end_turn", "max_tokens") else 0)
+        if stop == "end_turn":
+            assert results[0]["status"] == "completed"
+            assert results[0].get("incomplete_details") is None
+        elif stop == "max_tokens":
+            assert results[0]["status"] == "incomplete"
+            assert results[0]["incomplete_details"] == {"reason": "max_output_tokens"}
+            assert results[0]["output"] == {"role": "assistant", "content": "partial"}
         assert any(e.get("interrupted") for e in events) == (stop == "cancelled")
 
     asyncio.run(check())
@@ -479,31 +492,53 @@ def test_live_model_controls_override_legacy_and_verify_readback():
 
 @pytest.mark.parametrize("edit", [True, False])
 def test_turn_handoff_keeps_pair_and_reopens_only_after_edit(monkeypatch, edit):
-    sessions, deliveries, prompts = [], [], []
+    sessions, closed, cancelled = [], [], []
+    deliveries, cancelled_deliveries, prompts = [], [], []
     first = {"role": "user", "content": "old"}
     request = {"items": [first], "model": "neon", "tools": [{"name": "bash"}]}
     history, outputs = [first], []
 
     class FakeACP(agy_bridge.ACPClient):
         async def start(self):
+            self.idx = len(sessions)
             sessions.append(self)
 
+        def cancel(self):
+            cancelled.append(self.idx)
+            return super().cancel()
+
+        async def close(self):
+            closed.append(self.idx)
+            await super().close()
+
         async def request(self, method, params, timeout):
-            return {"sessionId": "s", "configOptions": [
+            return {"sessionId": f"s{self.idx}", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 
         def start_request(self, method, params):
             assert method == "session/prompt"
-            prompts.append(params["prompt"])
+            prompt_no = len(prompts)
+            prompts.append((self.idx, params["prompt"]))
+
+            async def call_tool(i: int):
+                args = {"command": str(i)}
+                assert self.mcp.grant(permission(args, sid=self.session_id, cid=str(i))) == "once"
+                future = self.mcp.enqueue(i, "bash", args)
+                return await asyncio.wait_for(asyncio.wrap_future(future), timeout=2)
 
             async def respond():
-                if len(prompts) == 1:
-                    for i in (1, 2):
-                        args = {"command": str(i)}
-                        assert self.mcp.grant(permission(args, cid=str(i))) == "once"
-                        future = self.mcp.enqueue(i, "bash", args)
-                        result = await asyncio.wait_for(asyncio.wrap_future(future), timeout=2)
-                        deliveries.append(result[0]["text"])
+                if self.idx == 0 and prompt_no == 0:
+                    result = await call_tool(1)
+                    if not isinstance(result, list):
+                        cancelled_deliveries.append((self.idx, result))
+                        assert self.mcp is None
+                        return {"result": {"stopReason": "cancelled"}}
+                    deliveries.append((self.idx, result[0]["text"]))
+                    result2 = await call_tool(2)
+                    deliveries.append((self.idx, result2[0]["text"]))
+                elif self.idx == 1 and prompt_no == 1:
+                    result2 = await call_tool(2)
+                    deliveries.append((self.idx, result2[0]["text"]))
                 self.updates.put_nowait({"sessionUpdate": "agent_message_chunk", "content": {"text": "done"}})
                 return {"result": {"stopReason": "end_turn"}}
 
@@ -532,12 +567,29 @@ def test_turn_handoff_keeps_pair_and_reopens_only_after_edit(monkeypatch, edit):
     monkeypatch.setattr(agy_bridge, "emit", emit)
     monkeypatch.setattr(agy_bridge.FreehandMCPServer, "start", lambda self: None)
     asyncio.run(asyncio.wait_for(agy_bridge.run(request), timeout=5))
-    assert deliveries == ["1", "2"]
-    assert len(prompts) == 2
     assert len(sessions) == (2 if edit else 1)
-    assert ("edited" in prompts[1][0]["text"]) == edit
-    if not edit:
-        assert prompts[1] == [{"type": "text", "text": "next"}]
+    assert closed == list(range(len(sessions)))
+    if edit:
+        assert cancelled == [0]
+        assert cancelled_deliveries == [(0, "[cancelled]")]
+        assert deliveries == [(1, "2")]
+        assert len(prompts) == 3
+        assert prompts[0] == (0, [{"type": "text", "text": "old"}])
+        assert prompts[1][0] == 1
+        replay_text = "".join(b["text"] for b in prompts[1][1] if b["type"] == "text")
+        assert '"content": "edited"' in replay_text
+        assert '"content": "old"' not in replay_text
+        assert replay_text.count('"id": "1"') == 1
+        assert replay_text.count('"tool_call_id": "1"') == 1
+        assert prompts[2] == (1, [{"type": "text", "text": "next"}])
+        assert [o.get("content") for o in outputs] == ["", "", "done", "done"]
+    else:
+        assert cancelled == []
+        assert cancelled_deliveries == []
+        assert deliveries == [(0, "1"), (0, "2")]
+        assert len(prompts) == 2
+        assert prompts[0] == (0, [{"type": "text", "text": "old"}])
+        assert prompts[1] == (0, [{"type": "text", "text": "next"}])
 
 
 def test_rejected_background_arguments_leave_no_unmatched_grant():

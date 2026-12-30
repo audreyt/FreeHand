@@ -22,7 +22,19 @@ from . import acp_binding, agy_turn as turn
 
 
 INTERRUPTED = object()
+_DRAIN_TIMEOUT = 4.0
 CLI_DIR_NAME = "freehand-acp"
+AGENT_PROFILE = '''---
+name: freehand
+description: "Freehand client, host tools only"
+mainAgent: true
+subagent: false
+tools: []
+inheritCustomizations: false
+excludeDefaultComponents: true
+commandExecutionPolicy: "off"
+---
+'''
 EFFORT_ORDER = ("low", "medium", "high", "xhigh")
 PREFERRED_MODELS = ("gemini-4-neon", "gemini-helium", "gemini-4-carbon", "gemini-4-hydrogen")
 BUILTIN_DENY = [
@@ -204,9 +216,13 @@ def prompt_blocks(items: list[dict]) -> list[dict]:
             else:
                 add_text(json.dumps(item, ensure_ascii=False) + "\n")
             continue
-        if item.get("role") != "user":
-            raise Problem("Only user messages can contain images.")
-        if len(items) > 1:
+        role = item.get("role")
+        if role not in ("user", "tool"):
+            raise Problem("Only user and tool messages can contain images.")
+        if role == "tool":
+            # Preserve the call ID on replay, but route pixels through the image channel only.
+            add_text(json.dumps({k: v for k, v in item.items() if k != "content"}, ensure_ascii=False) + "\n")
+        elif len(items) > 1:
             add_text("user:\n")
         for part in content:
             if part.get("type") == "text":
@@ -214,7 +230,15 @@ def prompt_blocks(items: list[dict]) -> list[dict]:
             else:
                 media_type, encoded = _image_part(part)
                 parts.append({"type": "image", "data": encoded, "mimeType": media_type})
+        if role == "tool":
+            add_text("\n")
     return parts or [{"type": "text", "text": ""}]
+
+
+def _same_history(request: dict, following: dict, base: list) -> bool:
+    changed = (request.get("transcript_edits") != following.get("transcript_edits")
+               or following["items"][:len(base)] != base)
+    return turn.boundary(True, changed, True, False) != 2
 
 
 def suffix(request: dict, output: dict, following: dict | None) -> list[dict]:
@@ -222,7 +246,7 @@ def suffix(request: dict, output: dict, following: dict | None) -> list[dict]:
     if not following or any(request.get(k) != following.get(k) for k in keys):
         return []
     history = request["items"] + [output]
-    return following["items"][len(history):] if following["items"][:len(history)] == history else []
+    return following["items"][len(history):] if _same_history(request, following, history) else []
 
 
 def interrupted_suffix(previous: dict, following: dict | None) -> list[dict]:
@@ -232,7 +256,7 @@ def interrupted_suffix(previous: dict, following: dict | None) -> list[dict]:
         return []
     base = previous["items"]
     items = following["items"]
-    if items[:len(base)] != base:
+    if not _same_history(previous, following, base):
         return []
     extra = items[len(base):]
     if extra and extra[0].get("role") == "assistant" and not extra[0].get("tool_calls"):
@@ -272,14 +296,11 @@ def continuation_parts(request: dict, output: dict, following: dict | None):
         return None
     base = request["items"]
     items = following["items"]
-    if items[:len(base)] == base:
-        after = items[len(base):]
-    else:
-        # A tool edited the earlier transcript. Its own call/result pair still belongs to this prompt.
-        matches = [i for i, row in enumerate(items) if row == output]
-        if len(matches) != 1:
-            return None
-        after = items[matches[0]:]
+    # Freehand already preserved the in-flight call and result in the edited snapshot.
+    # Returning no suffix makes run() replay that snapshot before another model step.
+    if not _same_history(request, following, base):
+        return None
+    after = items[len(base):]
     out_idx = next((i for i, row in enumerate(after) if row == output), None)
     if out_idx is None:
         return None
@@ -377,6 +398,14 @@ def _canonical(value: object) -> str:
     return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
 
 
+def _eager(spec: dict, enabled: bool) -> bool:
+    schema = spec.get("parameters") or {}
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    closed = isinstance(props, dict) and schema.get("additionalProperties") is False
+    return turn.eager(enabled, spec["name"] == "bash", closed,
+                      isinstance(props, dict) and "toolSummary" in props)
+
+
 class FreehandMCPServer:
     """Loopback-only Streamable HTTP MCP server bridging `agy acp` tool calls to Freehand."""
 
@@ -385,6 +414,8 @@ class FreehandMCPServer:
     def __init__(self, loop: asyncio.AbstractEventLoop, tool_specs: list[dict], control: _Control | None = None):
         self.loop = loop
         self.tool_specs = {spec["name"]: spec for spec in tool_specs}
+        enabled = self.eager_enabled()
+        self.eager = {name for name, spec in self.tool_specs.items() if _eager(spec, enabled)}
         self.control = control
         self.token = secrets.token_hex(24)
         self.pending: asyncio.Queue = asyncio.Queue()
@@ -397,6 +428,9 @@ class FreehandMCPServer:
         self._calls: set[str] = set()
         self._deliveries: set = set()
         self._scopes: set[str] = set()
+
+    def eager_enabled(self):
+        return os.environ.get("FREEHAND_AGY_LAZY") != "1"
 
     def new_scope(self):
         if self.scoped:
@@ -427,8 +461,16 @@ class FreehandMCPServer:
         name = call.get("name")
         if name == "call_mcp_tool" and bag.get("ServerName") == "freehand":
             tool, args = bag.get("ToolName"), bag.get("Arguments", {})
-        elif isinstance(name, str) and name.startswith("mcp_freehand_") and call.get("kind") == "execute":
-            tool, args = name[len("mcp_freehand_"):], bag
+        elif isinstance(name, str) and name.startswith("mcp_freehand_"):
+            tool = name[len("mcp_freehand_"):]
+            kind = call.get("kind")
+            binding = turn.direct(tool in self.eager, kind == "execute", kind == "other",
+                                  "toolSummary" in bag, isinstance(bag.get("toolSummary"), str))
+            if not binding:
+                return None
+            # agy adds this description only to the direct ACP request. Compare both original
+            # bags below, then bind the exact MCP payload. Never normalize a delivery.
+            args = {k: v for k, v in bag.items() if k != "toolSummary"} if binding == 2 else bag
         else:
             return None
         if not isinstance(tool, str) or not isinstance(args, dict):
@@ -545,6 +587,7 @@ class FreehandMCPServer:
                     tools = [
                         {
                             "name": spec["name"],
+                            **({"_meta": {"antigravity/alwaysLoad": True}} if spec["name"] in parent.eager else {}),
                             "description": spec.get("description") or "",
                             "inputSchema": spec.get("parameters") or {"type": "object", "properties": {}},
                         }
@@ -735,8 +778,11 @@ class ACPClient:
 
     def command(self):
         ensure_isolated_settings()
-        return [self.cli, "acp", "--disable-telemetry", "--include-default-customizations=false",
-                "--cli_dir_name", CLI_DIR_NAME]
+        folder = Path(self.cwd) / ".agents" / "agents" / "freehand"
+        folder.mkdir(parents=True, mode=0o700)
+        (folder / "agent.md").write_text(AGENT_PROFILE, encoding="utf-8")
+        return [self.cli, "acp", "--agent", "freehand", "--disable-telemetry",
+                "--include-default-customizations=false", "--cli_dir_name", CLI_DIR_NAME]
 
     def error(self, err):
         return _error_status(err)
@@ -957,7 +1003,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         in_thinking = False
         in_writing = False
         tracker = Usage()
-        ended = True
+        valid = True
+        limited = False
         cancelled = False
 
         def close_thinking() -> None:
@@ -1005,7 +1052,24 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             while not acp.updates.empty():
                 handle_update(acp.updates.get_nowait())
 
-        while active_prompts:
+        async def retire_prompts() -> None:
+            # Revoke old permissions before releasing any HTTP waiter. Neither late calls
+            # nor queued text from this session belong in a replacement session.
+            acp.mcp = None
+            acp.cancel()
+            mcp.abort()
+            timed_out = False
+            if active_prompts:
+                try:
+                    await asyncio.wait_for(asyncio.gather(*active_prompts, return_exceptions=True), _DRAIN_TIMEOUT)
+                except asyncio.TimeoutError:
+                    timed_out = True
+                finally:
+                    for stale_id in active_prompts.values():
+                        acp._waiters.pop(stale_id, None)
+            acp.edited = acp_binding.rebuild(acp.edited, timed_out)
+
+        while active_prompts and not cancelled:
             if control and control.interrupted.is_set():
                 break
             upd_task = asyncio.create_task(acp.updates.get())
@@ -1020,7 +1084,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                 if t is not None and t in pending:
                     t.cancel()
 
-            if int_task is not None and int_task in done and control.interrupted.is_set():
+            if control and control.interrupted.is_set():
                 break
 
             if upd_task in done and not upd_task.cancelled():
@@ -1051,16 +1115,15 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     break
                 parts = continuation_parts(request, output, following)
                 if parts is None:
+                    acp.mcp = None
                     if not cfut.done():
                         cfut.set_result("[cancelled]")
-                    acp.cancel()
-                    try:
-                        await asyncio.wait_for(asyncio.gather(*active_prompts.keys(), return_exceptions=True), timeout=4.0)
-                    except asyncio.TimeoutError:
-                        pass
+                    await retire_prompts()
+                    if control and control.interrupted.is_set():
+                        control.interrupted.clear()
+                        emit(interrupted=True)
+                        return None, None
                     return following, None
-                if following["items"][:len(request["items"])] != request["items"]:
-                    acp.edited = True
                 tool_blocks, user_msgs = parts
                 if user_msgs:
                     steer_blocks = prompt_blocks(user_msgs)
@@ -1082,9 +1145,13 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     if "error" in msg:
                         status, detail = acp.error(msg["error"])
                         raise Problem(detail, status=status)
-                    res = msg.get("result") or {}
-                    ended = ended and res.get("stopReason") == "end_turn"
-                    cancelled = cancelled or res.get("stopReason") == "cancelled"
+                    res = msg.get("result")
+                    res = res if isinstance(res, dict) else {}
+                    reason = res.get("stopReason")
+                    code = turn.stop(reason == "end_turn", reason == "max_tokens", reason == "cancelled")
+                    valid = valid and code in (1, 2)
+                    limited = limited or code == 2
+                    cancelled = cancelled or code == 3
                     tracker.observe(res.get("usage"), turn_key=finished_pid)
                     if active_prompts:
                         current_turn_key = next(iter(active_prompts.values()))
@@ -1092,27 +1159,24 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         drain_updates()
         close_thinking()
 
-        if (control and control.interrupted.is_set()) or cancelled:
-            mcp.abort()
-            acp.cancel()
-            timed_out = False
-            if active_prompts:
-                try:
-                    await asyncio.wait_for(asyncio.gather(*active_prompts.keys(), return_exceptions=True), timeout=4.0)
-                except asyncio.TimeoutError:
-                    timed_out = True
-            acp.edited = acp_binding.rebuild(acp.edited, timed_out)
+        stable = mcp.finish_turn(not active_prompts) and mcp.pending.empty()
+        interrupted = cancelled or bool(control and control.interrupted.is_set())
+        outcome = turn.settle(stable, valid and not active_prompts, limited, interrupted)
+        if outcome == 3:
+            await retire_prompts()
             if control is not None:
                 control.interrupted.clear()
             emit(interrupted=True)
             return request, INTERRUPTED
-
-        if not mcp.finish_turn(ended):
+        if outcome not in (1, 2):
             raise Problem("ACP returned an unfinished turn; not retried.", status=422)
-        if not text:
+        if not text and outcome == 1:
             raise Problem("ACP ended without an answer. Check the provider login and usage.", status=422)
         output = {"role": "assistant", "content": text}
-        emit(result=tracker.response(output, resolved_model))
+        response = tracker.response(output, resolved_model)
+        if outcome == 2:
+            response.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+        emit(result=response)
         return request, output
     finally:
         acp.mcp = None
@@ -1177,6 +1241,7 @@ async def run(request: dict, control: _Control | None = None, dialect=None) -> N
                         request = previous
                         break
                     request = await read()
+                    # A prompt that missed the cancellation deadline can still write to its session.
                     if turn.boundary(True, acp.edited, False, False) == 1:
                         break
                     if output is INTERRUPTED:
