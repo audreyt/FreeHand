@@ -115,13 +115,19 @@ def test_real_bridge_entry(tmp_path, monkeypatch, capsys):
         peer = tmp_path / command
         peer.write_text(f'#!{sys.executable}\n' + '''# not Bend: test-only stdio responder
 import json,sys
+if '--version' in sys.argv:
+    print('1.6.6')
+    sys.exit(0)
 for line in sys.stdin:
     msg=json.loads(line)
     is_agy='acp' in sys.argv[1:]
     assert is_agy == sys.argv[0].endswith('agy')
     value='gemini-4-neon' if is_agy else 'vibe-local'
     option={'id':'model','options':[{'value':value}]}
-    print(json.dumps({'id':msg['id'],'result':{'sessionId':'s','configOptions':[option]}}),flush=True)
+    result={'sessionId':'s','configOptions':[option]}
+    if is_agy:
+        result['agentInfo']={'version':'1.6.6'}
+    print(json.dumps({'id':msg['id'],'result':result}),flush=True)
 ''')
         peer.chmod(0o700)
     from freehand.runtime import agy

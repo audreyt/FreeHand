@@ -1,3 +1,4 @@
+# not Bend: Freehand stdlib worker and timer IO; agy_policy selects when to arm.
 """Standard-library transport to the optional, out-of-process official Copilot SDK."""
 from __future__ import annotations
 
@@ -15,8 +16,9 @@ import time
 from typing import Any, Callable, Iterator
 
 try:
-    from . import auth, osutil, pylaunch
+    from . import agy_policy, auth, osutil, pylaunch
 except ImportError:
+    import agy_policy
     import auth
     import osutil
     import pylaunch
@@ -189,6 +191,7 @@ class Bridge:
     supports_interrupt = False
     default_error_status = 400
     idle_seconds: float | None = None
+    antigravity = False
 
     def __init__(self) -> None:
         self.process: Any = None
@@ -262,6 +265,7 @@ class Bridge:
         with self.lock:
             if self.idle:
                 self.idle.cancel()
+                self.idle = None
             self.start()
             cancelled = False
             write_done = threading.Event()
@@ -300,10 +304,14 @@ class Bridge:
                         status = int(message.get("status") or self.default_error_status)
                         raise CopilotError(str(message["error"]), status)
                     if "result" in message:
-                        self.idle = threading.Timer(self.idle_seconds or IDLE_SECONDS, self._idle_close)
-                        self.idle.daemon = True
-                        self.idle.start()
-                        return message["result"]
+                        result = message["result"]
+                        output = result.get("output") if isinstance(result, dict) else None
+                        pending = isinstance(output, dict) and bool(output.get("tool_calls"))
+                        if agy_policy.idle(self.antigravity, pending):
+                            self.idle = threading.Timer(self.idle_seconds or IDLE_SECONDS, self._idle_close)
+                            self.idle.daemon = True
+                            self.idle.start()
+                        return result
                     if operation == "call":
                         deadline = time.monotonic() + timeout
                     if notify:
@@ -356,7 +364,9 @@ class Bridge:
     def _idle_close(self) -> None:
         if self.lock.acquire(blocking=False):
             try:
-                self.close()
+                # An expired timer may already have entered its callback when cancelled.
+                if threading.current_thread() is self.idle:
+                    self.close()
             finally:
                 self.lock.release()
 

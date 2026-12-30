@@ -115,6 +115,8 @@ def test_mid_tool_edit_with_tool_image_replays_immediately_with_image_block(monk
             sessions.append(self)
 
         async def request(self, method, params, timeout):
+            if method == "initialize":
+                return {"agentInfo": {"version": "1.6.6"}}
             return {"sessionId": f"s{self.idx}", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 
@@ -188,6 +190,8 @@ def test_unedited_warm_delivery_preserves_steering_and_harness_notes(monkeypatch
             sessions.append(self)
 
         async def request(self, method, params, timeout):
+            if method == "initialize":
+                return {"agentInfo": {"version": "1.6.6"}}
             return {"sessionId": "s0", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 
@@ -257,6 +261,8 @@ def test_mid_tool_edit_blocks_duplicate_effects_and_cleans_pending_handoffs(monk
             sessions.append(self)
 
         async def request(self, method, params, timeout):
+            if method == "initialize":
+                return {"agentInfo": {"version": "1.6.6"}}
             return {"sessionId": f"s{self.idx}", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 
@@ -340,6 +346,8 @@ def test_mid_tool_edit_cancels_hung_old_prompt_without_leaking_tasks(monkeypatch
             sessions.append(self)
 
         async def request(self, method, params, timeout):
+            if method == "initialize":
+                return {"agentInfo": {"version": "1.6.6"}}
             return {"sessionId": f"s{self.idx}", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 
@@ -409,6 +417,8 @@ def test_interrupt_during_mid_tool_edit_drain_is_not_lost_and_skips_replay(monke
             await super().close()
 
         async def request(self, method, params, timeout):
+            if method == "initialize":
+                return {"agentInfo": {"version": "1.6.6"}}
             return {"sessionId": f"s{self.idx}", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 
@@ -470,6 +480,8 @@ def test_mid_tool_edit_after_warm_steering_drains_all_active_prompts(monkeypatch
             sessions.append(self)
 
         async def request(self, method, params, timeout):
+            if method == "initialize":
+                return {"agentInfo": {"version": "1.6.6"}}
             return {"sessionId": f"s{self.idx}", "configOptions": [
                 {"id": "model", "currentValue": "neon", "options": [{"value": "neon"}]}]}
 

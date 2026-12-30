@@ -10,6 +10,7 @@ from freehand.runtime import vibe
 
 class Tools(acp.FreehandMCPServer):
     scoped = True
+    antigravity = False
 
     def eager_enabled(self):
         # Vibe uses correlated tool events, not Antigravity's direct request metadata.
@@ -60,6 +61,9 @@ class Tools(acp.FreehandMCPServer):
 
 class Client(acp.ACPClient):
     label = 'Mistral Vibe'
+
+    def check_initialize(self, result):
+        pass  # Vibe has its own version scheme.
 
     def command(self):
         return [self.cli]
