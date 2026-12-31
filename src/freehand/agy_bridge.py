@@ -1147,7 +1147,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             emit(result=resp)
             return None, None
 
-        if last_stop_reason in TRUNCATION_REASONS:
+        if isinstance(last_stop_reason, str) and last_stop_reason in TRUNCATION_REASONS:
             output = {"role": "assistant", "content": text}
             resp = tracker.response(output, resolved_model, status="incomplete",
                                     incomplete_details={"reason": last_stop_reason},
@@ -1155,6 +1155,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             emit(result=resp)
             return request, output
 
+        if last_stop_reason != "end_turn":
+            raise Problem("Missing or unsupported ACP stop reason; not retried.", status=422)
         if not text:
             raise Problem("Antigravity ended without an answer. Check `agy login` and `agy usage`.", status=502)
         output = {"role": "assistant", "content": text}

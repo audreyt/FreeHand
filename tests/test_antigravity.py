@@ -445,7 +445,7 @@ def test_mcp_bridge_auth_always_load_grants_and_invalid_arg_handoff():
 
 def test_query_handles_truncation_refusal_and_cancellation_stop_reasons(monkeypatch):
     class StubACP:
-        def __init__(self, loop, stop_reason: str, chunk: str = ""):
+        def __init__(self, loop, stop_reason: str | None, chunk: str = ""):
             self.loop = loop
             self.session_id = "sess-1"
             self.active_turn_id = None
@@ -465,7 +465,7 @@ def test_query_handles_truncation_refusal_and_cancellation_stop_reasons(monkeypa
         def cancel(self):
             self.cancelled = True
 
-    def run_case(stop_reason: str, chunk: str = ""):
+    def run_case(stop_reason: str | None, chunk: str = ""):
         emitted = []
         monkeypatch.setattr(agy_bridge, "emit", lambda **msg: emitted.append(msg))
         loop = asyncio.new_event_loop()
@@ -478,6 +478,14 @@ def test_query_handles_truncation_refusal_and_cancellation_stop_reasons(monkeypa
         finally:
             mcp.close()
             loop.close()
+
+    _, out, emitted = run_case("end_turn", chunk="answer")
+    assert out == {"role": "assistant", "content": "answer"}
+    assert next(m["result"] for m in emitted if "result" in m)["status"] == "completed"
+    for reason in (None, "unknown"):
+        with pytest.raises(agy_bridge.Problem, match="stop reason") as exc:
+            run_case(reason, chunk="partial answer")
+        assert exc.value.status == 422
 
     # max_tokens -> incomplete with reason
     _, out, emitted = run_case("max_tokens", chunk="partial answer")
