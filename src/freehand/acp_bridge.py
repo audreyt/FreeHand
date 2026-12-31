@@ -804,6 +804,15 @@ class ACPClient:
     async def configure(self, sess, request):
         return await configure_model(self, sess, str(request.get("model") or "gemini-4-neon"), request.get("effort"))
 
+    def environment(self) -> dict[str, str]:
+        return dict(os.environ)
+
+    def decode_frame(self, line: bytes) -> dict | None:
+        try:
+            return json.loads(line)
+        except ValueError:
+            return None
+
     async def start(self) -> None:
         self.proc = await asyncio.create_subprocess_exec(
             *self.command(),
@@ -811,7 +820,7 @@ class ACPClient:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             cwd=self.cwd,
-            env=dict(os.environ),
+            env=self.environment(),
             limit=16 * 1024 * 1024,
         )
         self._reader_task = asyncio.create_task(self._read_loop())
@@ -882,9 +891,8 @@ class ACPClient:
             while line := await self.proc.stdout.readline():
                 if not line.strip():
                     continue
-                try:
-                    msg = json.loads(line)
-                except ValueError:
+                msg = self.decode_frame(line)
+                if msg is None:
                     continue
                 if "method" in msg and "id" in msg:
                     await self._handle_server_request(msg)
