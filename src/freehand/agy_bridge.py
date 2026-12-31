@@ -20,6 +20,8 @@ import time
 import traceback
 import uuid
 
+from .acp_transport import Client, Problem, prompt_stop
+
 
 INTERRUPTED = object()
 CLI_DIR_NAME = "freehand-acp"
@@ -53,13 +55,6 @@ FREEHAND_ROUTING_HEADER = (
     "Use only the declared `freehand` MCP tools for workspace actions."
 )
 DIRECT_TOOL_PREFIX = "mcp_freehand_"
-TRUNCATION_REASONS = frozenset({"max_tokens", "max_turn_requests"})
-
-
-class Problem(Exception):
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
 
 
 def parse_version(text: str | None) -> tuple[int, int, int] | None:
@@ -749,89 +744,26 @@ def _extract_models(session_result: dict) -> list[dict]:
     return records
 
 
-class ACPClient:
-    """Async JSON-RPC 2.0 client over stdio to `agy acp`."""
-
+class ACPClient(Client):
     def __init__(self, cli: str, cwd: str, tool_specs: dict[str, dict], loop: asyncio.AbstractEventLoop,
                  mcp: FreehandMCPServer | None = None):
-        self.cli = cli
-        self.cwd = cwd
+        super().__init__(cli, cwd, loop)
         self.tool_specs = tool_specs
-        self.loop = loop
         self.mcp = mcp
-        self.proc: asyncio.subprocess.Process | None = None
-        self._next_id = 1
-        self._waiters: dict[int, asyncio.Future] = {}
-        self.updates: asyncio.Queue = asyncio.Queue()
-        self._reader_task: asyncio.Task | None = None
-        self.session_id: str | None = None
         self.active_turn_id: int | None = None
-        self._closed = False
 
-    def build_env(self) -> dict[str, str]:
+    def command(self) -> list[str]:
+        ensure_isolated_settings()
+        write_agent_profile(self.cwd)
+        return [self.cli, "acp", "--disable-telemetry", "--include-default-customizations=false",
+                "--cli_dir_name", CLI_DIR_NAME, "--agent", AGENT_NAME]
+
+    error = staticmethod(_error_status)
+
+    def environment(self) -> dict[str, str]:
         env = dict(os.environ)
         env.setdefault("AGY_CLI_AUTO_COMPACT_OVERRIDE", DEFAULT_AUTO_COMPACT_OVERRIDE)
         return env
-
-    async def start(self) -> None:
-        ensure_isolated_settings()
-        write_agent_profile(self.cwd)
-        env = self.build_env()
-        self.proc = await asyncio.create_subprocess_exec(
-            self.cli, "acp", "--disable-telemetry", "--include-default-customizations=false",
-            "--cli_dir_name", CLI_DIR_NAME, "--agent", AGENT_NAME,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            cwd=self.cwd,
-            env=env,
-            limit=16 * 1024 * 1024,
-        )
-        self._reader_task = asyncio.create_task(self._read_loop())
-
-    def _write(self, obj: dict) -> None:
-        if self.proc is None or self.proc.stdin is None or self._closed:
-            return
-        self.proc.stdin.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
-
-    async def send_notification(self, method: str, params: dict) -> None:
-        self._write({"jsonrpc": "2.0", "method": method, "params": params})
-        if self.proc and self.proc.stdin:
-            await self.proc.stdin.drain()
-
-    def start_request(self, method: str, params: dict) -> tuple[int, asyncio.Future]:
-        mid = self._next_id
-        self._next_id += 1
-        fut = self.loop.create_future()
-        self._waiters[mid] = fut
-        self._write({"jsonrpc": "2.0", "id": mid, "method": method, "params": params})
-        return mid, fut
-
-    async def request(self, method: str, params: dict, timeout: float = 60.0) -> dict:
-        mid, fut = self.start_request(method, params)
-        if self.proc and self.proc.stdin:
-            await self.proc.stdin.drain()
-        try:
-            msg = await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError:
-            self._waiters.pop(mid, None)
-            raise Problem(f"Antigravity timed out during {method}.", status=504) from None
-        if "error" in msg:
-            status, detail = _error_status(msg["error"])
-            raise Problem(detail, status=status)
-        return msg.get("result") or {}
-
-    async def _drain(self) -> None:
-        if self.proc and self.proc.stdin and not self._closed:
-            try:
-                await self.proc.stdin.drain()
-            except OSError:
-                pass
-
-    def cancel(self) -> None:
-        if self.session_id and not self._closed:
-            self._write({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session_id}})
-            self.loop.create_task(self._drain())
 
     def decide_permission(self, params: dict) -> dict:
         """Fail-closed ACP permission decision with single-use `allow_once` grants bound to the active turn."""
@@ -851,74 +783,9 @@ class ACPClient:
             return {"outcome": {"outcome": "selected", "optionId": reject}}
         return {"outcome": {"outcome": "cancelled"}}
 
-    async def _handle_server_request(self, msg: dict) -> None:
-        mid = msg["id"]
-        method = msg.get("method")
-        if method == "session/request_permission":
-            result = self.decide_permission(msg.get("params") or {})
-            self._write({"jsonrpc": "2.0", "id": mid, "result": result})
-        else:
-            self._write({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unsupported: {method}"}})
-        if self.proc and self.proc.stdin:
-            try:
-                await self.proc.stdin.drain()
-            except OSError:
-                pass
-
-    async def _read_loop(self) -> None:
-        assert self.proc is not None and self.proc.stdout is not None
-        try:
-            while line := await self.proc.stdout.readline():
-                if not line.strip():
-                    continue
-                try:
-                    msg = json.loads(line)
-                except ValueError:
-                    continue
-                if "method" in msg and "id" in msg:
-                    await self._handle_server_request(msg)
-                elif "id" in msg:
-                    fut = self._waiters.pop(msg["id"], None)
-                    if fut is not None and not fut.done():
-                        fut.set_result(msg)
-                elif msg.get("method") == "session/update":
-                    update = (msg.get("params") or {}).get("update")
-                    if isinstance(update, dict):
-                        self.updates.put_nowait(update)
-        finally:
-            err = Problem("Antigravity ACP server exited unexpectedly.", status=502)
-            for fut in list(self._waiters.values()):
-                if not fut.done():
-                    fut.set_exception(err)
-            self._waiters.clear()
-
     async def close(self) -> None:
-        self._closed = True
         self.active_turn_id = None
-        proc, self.proc = self.proc, None
-        if proc is not None:
-            try:
-                if proc.stdin and not proc.stdin.is_closing():
-                    proc.stdin.close()
-            except OSError:
-                pass
-            if proc.returncode is None:
-                try:
-                    proc.terminate()
-                    await asyncio.wait_for(proc.wait(), timeout=3.0)
-                except (ProcessLookupError, asyncio.TimeoutError):
-                    try:
-                        proc.kill()
-                        await proc.wait()
-                    except ProcessLookupError:
-                        pass
-        if self._reader_task is not None:
-            self._reader_task.cancel()
-            try:
-                await self._reader_task
-            except (asyncio.CancelledError, Exception):
-                pass
-            self._reader_task = None
+        await super().close()
 
 
 async def configure_model(acp: ACPClient, session_result: dict, requested_model: str, requested_effort: str | None) -> str:
@@ -990,7 +857,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         in_writing = False
         pending_call_ids: deque[tuple[str, str]] = deque()
         tracker = Usage()
-        last_stop_reason = None
+        stops = []
 
         def close_thinking() -> None:
             nonlocal in_thinking
@@ -1044,7 +911,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     return cid
             return "call_" + uuid.uuid4().hex[:24]
 
-        while active_prompts:
+        while active_prompts and "cancelled" not in stops:
             if control and control.interrupted.is_set():
                 break
             upd_task = asyncio.create_task(acp.updates.get())
@@ -1119,8 +986,10 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                     if "error" in msg:
                         status, detail = _error_status(msg["error"])
                         raise Problem(detail, status=status)
-                    res = msg.get("result") or {}
-                    last_stop_reason = res.get("stopReason")
+                    res = msg.get("result")
+                    if not isinstance(res, dict):
+                        raise Problem("Invalid ACP prompt response.", status=422)
+                    stops.append(res.get("stopReason"))
                     tracker.observe(res.get("usage"), turn_key=finished_pid)
                     if active_prompts:
                         current_turn_key = next(iter(active_prompts.values()))
@@ -1128,7 +997,8 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         drain_updates()
         close_thinking()
 
-        if (control and control.interrupted.is_set()) or last_stop_reason == "cancelled":
+        reason = "cancelled" if control and control.interrupted.is_set() else prompt_stop(stops)
+        if reason == "cancelled":
             mcp.abort()
             acp.cancel()
             if active_prompts:
@@ -1141,26 +1011,24 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             emit(interrupted=True)
             return request, INTERRUPTED
 
-        if last_stop_reason == "refusal":
+        if reason == "refusal":
             resp = tracker.response({}, resolved_model, status="completed",
                                     refusal={"type": "refusal"}, stop_reason="refusal")
             emit(result=resp)
             return None, None
 
-        if isinstance(last_stop_reason, str) and last_stop_reason in TRUNCATION_REASONS:
+        if reason != "end_turn":
             output = {"role": "assistant", "content": text}
             resp = tracker.response(output, resolved_model, status="incomplete",
-                                    incomplete_details={"reason": last_stop_reason},
-                                    stop_reason=last_stop_reason)
+                                    incomplete_details={"reason": reason},
+                                    stop_reason=reason)
             emit(result=resp)
             return request, output
 
-        if last_stop_reason != "end_turn":
-            raise Problem("Missing or unsupported ACP stop reason; not retried.", status=422)
         if not text:
             raise Problem("Antigravity ended without an answer. Check `agy login` and `agy usage`.", status=502)
         output = {"role": "assistant", "content": text}
-        emit(result=tracker.response(output, resolved_model, stop_reason=last_stop_reason))
+        emit(result=tracker.response(output, resolved_model, stop_reason=reason))
         return request, output
     finally:
         if turn_id is not None:

@@ -13,6 +13,7 @@ import urllib.request
 
 import pytest
 
+from acp_cases import STOPS, check_turn
 from freehand import agy_bridge, cli, connections, session, ui
 from freehand.runtime import agy, copilot, providers
 
@@ -104,10 +105,10 @@ def test_isolated_settings_agent_profile_and_auto_compact_env(monkeypatch, tmp_p
     try:
         monkeypatch.delenv("AGY_CLI_AUTO_COMPACT_OVERRIDE", raising=False)
         client = agy_bridge.ACPClient("/usr/bin/agy", str(tmp_path), {}, loop)
-        assert client.build_env()["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "99%"
+        assert client.environment()["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "99%"
 
         monkeypatch.setenv("AGY_CLI_AUTO_COMPACT_OVERRIDE", "80%")
-        assert client.build_env()["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "80%"
+        assert client.environment()["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "80%"
     finally:
         loop.close()
 
@@ -719,3 +720,14 @@ def test_bridge_warm_interrupt_and_idle_timer_pause_during_tool_calls(tmp_path):
         assert bridge.process is None
     finally:
         bridge.close()
+
+
+@pytest.mark.parametrize("reason", STOPS)
+def test_agy_turn(tmp_path, monkeypatch, reason):
+    async def run():
+        loop = asyncio.get_running_loop()
+        tools = agy_bridge.FreehandMCPServer(loop, [], require_grants=True)
+        client = agy_bridge.ACPClient("", str(tmp_path), tools.tool_specs, loop, mcp=tools)
+        await check_turn(agy_bridge, client, tools, reason, monkeypatch)
+
+    asyncio.run(run())
