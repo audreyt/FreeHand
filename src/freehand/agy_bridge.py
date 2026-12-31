@@ -837,10 +837,7 @@ class ACPClient:
         """Fail-closed ACP permission decision with single-use `allow_once` grants bound to the active turn."""
         opts = params.get("options") or []
         tc = params.get("toolCall") or {}
-        allow = (
-            next((o["optionId"] for o in opts if o.get("kind") == "allow_once"), None)
-            or next((o["optionId"] for o in opts if o.get("kind") == "allow_always"), None)
-        )
+        allow = next((o["optionId"] for o in opts if o.get("kind") == "allow_once" and o.get("optionId")), None)
         reject = next((o["optionId"] for o in opts if o.get("kind") in ("reject_once", "reject_always")), None)
 
         parsed = parse_freehand_tool_call(tc, self.tool_specs)

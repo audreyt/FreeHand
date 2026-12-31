@@ -290,9 +290,19 @@ def test_permission_decisions_fail_closed_and_bind_single_use_grants(tmp_path):
             "options": allow_only_opts,
         }) == {"outcome": {"outcome": "cancelled"}}
 
-        # Direct Freehand tool prefers allow_once and strips synthetic undeclared toolSummary from grant binding.
+        # A one-shot MCP grant cannot narrow a persistent choice in the external agent.
+        always, _, reject = opts
         acp.active_turn_id = 7
         mcp.set_active_turn(7)
+        call = {"name": "mcp_freehand_bash", "args": {"command": "pwd"}}
+        assert acp.decide_permission({"toolCall": call, "options": [always, reject]}) == {
+            "outcome": {"outcome": "selected", "optionId": "reject_id"}}
+        assert not mcp.consume_grant("bash", {"command": "pwd"})
+        assert acp.decide_permission({"toolCall": call, "options": [always]}) == {
+            "outcome": {"outcome": "cancelled"}}
+        assert not mcp.consume_grant("bash", {"command": "pwd"})
+
+        # Direct Freehand tool requires allow_once and strips synthetic undeclared toolSummary from grant binding.
         assert acp.decide_permission({
             "toolCall": {"name": "mcp_freehand_bash", "args": {"command": "pwd", "toolSummary": "Check cwd"}},
             "options": opts,
