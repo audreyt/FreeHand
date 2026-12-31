@@ -53,9 +53,6 @@ class Tools(acp.FreehandMCPServer):
 class Client(acp.ACPClient):
     label = 'Mistral Vibe'
 
-    def command(self):
-        return [self.cli]
-
     def error(self, err):
         message = str(err.get('message') or '').lower()
         if err.get('code') == -32000 or 'authentication required' in message or 'unauthorized' in message:

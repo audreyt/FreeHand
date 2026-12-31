@@ -7,6 +7,7 @@ import os
 
 import pytest
 
+from acp_cases import STOPS, check_turn
 from freehand import acp_binding, acp_bridge, cli, connections, session, ui, vibe_bridge
 from freehand.runtime import providers, vibe
 
@@ -39,6 +40,14 @@ def test_generated_binding():
         assert acp_bridge.turn.FUNCTIONS[case['fn']](*case['args']) == case['expected']
     for row in rows:
         assert acp_binding.FUNCTIONS[row['fn']](*row['args']) is row['expected']
+
+
+def test_vibe_permission_uses_the_preceding_event(tools):
+    client = vibe_bridge.Client("", "", {"bash"}, tools.loop)
+    client.mcp = tools
+    client.observe(EVENT)
+    assert client.decide_permission(PERM) == {"outcome": {"outcome": "selected", "optionId": "once"}}
+    assert client.decide_permission(PERM) == {"outcome": {"outcome": "cancelled"}}
 
 
 def test_exact_once(tools):
@@ -188,3 +197,13 @@ def test_rpc_ids_are_local_to_each_issued_mcp_session(tools):
     second = tools.enqueue(3, 'bash', ARGS, tools.new_scope())
     second.set_result('two')
     assert tools.finish_turn(True)
+
+
+@pytest.mark.parametrize("reason", STOPS)
+def test_vibe_turn(tmp_path, monkeypatch, reason):
+    async def run():
+        loop = asyncio.get_running_loop()
+        client = vibe_bridge.Client("", str(tmp_path), set(), loop)
+        await check_turn(acp_bridge, client, vibe_bridge.Tools(loop, []), reason, monkeypatch)
+
+    asyncio.run(run())
