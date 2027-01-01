@@ -24,7 +24,8 @@ from freehand.runtime.agent import DEFAULT_CONFIG, Agent, base_model, supports_p
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = "gpt-6.1-sol"
-DEFAULT_MODELS = {providers.RESPONSES: DEFAULT_MODEL, providers.ANTHROPIC: "claude-opus-5-5", providers.CHAT: None,
+DEFAULT_MODELS = {providers.VENICE: "e2ee-qwen3-6-35b-a3b",
+                  providers.RESPONSES: DEFAULT_MODEL, providers.ANTHROPIC: "claude-opus-5-5", providers.CHAT: None,
                   providers.COPILOT: "auto", providers.ANTIGRAVITY: "gemini-4-neon", providers.MISTRAL_VIBE: "auto",
                   providers.CLAUDE_AGENT: "opus"}
 DEFAULT_CATALOG_URL = "https://models.dev/api.json"
@@ -699,6 +700,9 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
     has, and for any service but the two public ones: a gateway or a local server may need no key at all."""
     name = str(cfg.get("provider") or providers.RESPONSES)
     prov = providers.get(name)
+    if name == providers.VENICE:
+        return prov.check_route(cfg) or (None if providers.api_key(prov.api_key_env) else
+                                         "Venice E2EE needs VENICE_API_KEY on this host.")
     if name == providers.MISTRAL_VIBE:
         from freehand.runtime import vibe
         return vibe.problem(cfg)

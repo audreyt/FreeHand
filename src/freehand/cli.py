@@ -1,3 +1,4 @@
+# not Bend: adapt the existing Freehand Python provider and connection interfaces.
 """Command line entry point: the interactive session, headless runs and the subcommands."""
 from __future__ import annotations
 
@@ -440,6 +441,14 @@ def cmd_models(args: argparse.Namespace) -> int:
         return 0
     settings, gw = session.load_settings(), None if args.provider else session.gateway()
     name = args.provider or settings.get("provider") or providers.RESPONSES
+    if name == providers.VENICE:
+        try:
+            for model in providers.Venice.models():
+                print(model)
+            return 0
+        except RuntimeError as exc:
+            print(exc, file=sys.stderr)
+            return 1
     if name in (providers.ANTIGRAVITY, providers.MISTRAL_VIBE, providers.CLAUDE_AGENT):
         from freehand.runtime import agy, claude, copilot, vibe
         adapter = {providers.ANTIGRAVITY: agy, providers.MISTRAL_VIBE: vibe, providers.CLAUDE_AGENT: claude}[name]
@@ -574,7 +583,9 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"Freehand {__version__} check: {prov_name} at {base}")
         slugs = []
         try:
-            if prov_name == providers.ANTIGRAVITY:
+            if prov_name == providers.VENICE:
+                listed = [{"slug": name} for name in providers.Venice.models()]
+            elif prov_name == providers.ANTIGRAVITY:
                 from freehand.runtime import agy
                 listed = [{"slug": name} for name in agy.models()]
             elif prov_name == providers.MISTRAL_VIBE:
