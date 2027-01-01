@@ -1,11 +1,11 @@
 export default {
-  "Full context and terminal suggestions": "Contesto completo e suggerimenti nel terminale",
-  "Use the full model context, including tool results and images, in the terminal and web.":
-    "Usa tutto il contesto del modello, inclusi risultati degli strumenti e immagini, nel terminale e sul web.",
-  ["Each suggestion sends the full context, including tool results and images, to the current model. "
-    + "This may cost more even with prompt caching. No tools run."]:
-    "Ogni suggerimento invia tutto il contesto, inclusi risultati degli strumenti e immagini, al modello "
-      + "attuale. Il costo può aumentare anche con la cache dei prompt. Nessuno strumento viene eseguito.",
+  "This connection does not support side questions.": "Questa connessione non supporta le domande a parte.",
+  "Stopped after 2 minutes. The answer may be incomplete.":
+    "Interrotto dopo 2 minuti. La risposta potrebbe essere incompleta.",
+  "The answer was cut off before it finished.": "La risposta è stata troncata prima della fine.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Il modello ha provato a usare uno strumento invece di rispondere. Prova a riformulare la domanda.",
+  "No answer was returned.": "Nessuna risposta ricevuta.",
   "Side question": "Domanda a parte",
   "Side questions take text only.": "Le domande a parte accettano solo testo.",
   "ask about the current context (separate request, tools disabled)":
@@ -943,6 +943,10 @@ export default {
   "Nothing to go back to yet": "Non c’è ancora nulla a cui tornare",
   "Nothing to revert": "Nessuna modifica da annullare",
   "Nothing used on this plan in this period.": "Nessun utilizzo di questo piano nel periodo indicato.",
+  ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+    + "Git panel, then commit again."]:
+    "Nessun commit eseguito: ci sono conflitti non risolti in $1. Risolvili, aggiungi i file all’area di "
+      + "staging nel pannello Git, quindi esegui di nuovo il commit.",
   "Notifications": "Notifiche",
   ["Notifications are blocked for this page: allow them in the browser's settings for this site, "
       + "then choose Notify again."]:
@@ -1036,6 +1040,8 @@ export default {
   "Pinned": "In evidenza",
   "Pinned to the top": "Fissato in alto",
   "Pinned to the top of the list": "Fissato in cima all’elenco",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP non è crittografato: altri sulla rete potrebbero leggere la chiave API e i messaggi.",
   "Plan limits": "Limiti del piano",
   "Pop stash": "Applica e rimuovi lo stash",
   "Press keys…": "Premi i tasti…",
@@ -1183,6 +1189,9 @@ export default {
   "Reviewed ones leave this list; All still has them.":
     "Gli elementi già esaminati scompaiono da questo elenco, ma restano visibili in «Tutti».",
   "Rewind": "Riavvolgi",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "Conversazione riavvolta, ma non è stato trovato un contesto salvato: il modello potrebbe "
+      + "ricordare parte di ciò che seguiva questo messaggio.",
   "Rewound": "Riavvolgimento completato",
   "Room between lines of lists and messages": "Interlinea di elenchi e messaggi",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1387,6 +1396,8 @@ export default {
     "La conversazione inizia in una nuova cartella sul branch $1, a partire da $2",
   "The conversation will go back to before this message.":
     "La conversazione tornerà allo stato precedente a questo messaggio.",
+  "The current branch changed. Review the branch and try again.":
+    "Il branch corrente è cambiato. Controlla il branch e riprova.",
   "The diff is long; only its beginning is shown.": "Il diff è lungo. Viene mostrata solo la parte iniziale.",
   "The editor that Open in editor uses": "L’editor usato da «Apri nell’editor»",
   "The file checkpoint is still being saved. Only the conversation will be undone.":
@@ -1457,13 +1468,13 @@ export default {
     "Questo file è binario o non contiene testo in formato UTF-8. Scaricalo o aprilo con un’app.",
   "This is the folder Freehand was opened in: it stays":
     "Questa è la cartella in cui è stato aperto Freehand: non verrà rimossa",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "I costi potrebbero aumentare. Per ogni suggerimento, il testo recente della conversazione viene "
-      + "inviato al modello della relativa conversazione con una richiesta separata, non inclusa nel "
-      + "relativo contatore dei costi. Annullare l’operazione non annulla gli addebiti per i token già "
-      + "fatturati. I suggerimenti non vengono mai inviati automaticamente.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Ogni suggerimento invia ancora una volta la conversazione al suo modello, in una richiesta separata "
+      + "non inclusa nel contatore dei costi. Freehand la invia solo quando la cache dei prompt dovrebbe "
+      + "coprirne la maggior parte, e smette in una conversazione in cui ciò non avviene. Può comunque "
+      + "comportare un piccolo costo. I suggerimenti non vengono mai inviati da soli.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Questo modello eredita le impostazioni predefinite della connessione. Se il campo dell’output "
       + "è vuoto, viene usato il valore predefinito dell’ambiente di esecuzione.",
@@ -1550,6 +1561,8 @@ export default {
     "Usa una variabile in maiuscolo per la chiave, ad esempio CUSTOM_API_KEY.",
   "Use folder name": "Usa nome cartella",
   "Use for new conversations": "Usa per le nuove conversazioni",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "Usa HTTPS per un host esterno alla tua rete: HTTP invierebbe la chiave API senza crittografia.",
   "Use worktree": "Usa worktree",
   "Use your ChatGPT plan": "Usa il tuo piano ChatGPT",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1640,6 +1653,10 @@ export default {
   "Your model. Your files. Room to get things done.": "Il tuo modello. I tuoi file. Lo spazio per lavorare al meglio.",
   "Your resource's name, as it appears in its endpoint address.":
     "Il nome della tua risorsa, come appare nell’indirizzo del suo endpoint.",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "La shell ha impiegato troppo tempo ad avviarsi, quindi Freehand non ha potuto leggere le chiavi API "
+      + "impostate lì. Salva la chiave nelle impostazioni o rimuovi i comandi lenti dai file di avvio della shell.",
   "Your skills": "Le tue skill",
   "Zoom in": "Ingrandisci",
   "Zoom level": "Livello di zoom",
@@ -1936,4 +1953,12 @@ export default {
   "Remove worktree?": "Rimuovere l’albero di lavoro?",
   "Remove skill?": "Rimuovere la competenza?",
   "restored": "Ripristinato",
+  "Ask a side question": "Fai una domanda a parte",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Chiedi qualcosa su questa conversazione senza interromperla. Il modello risponde in base a ciò che "
+      + "ha già visto.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Temporaneo: non viene salvato e si cancella ricaricando la pagina",
+  "ask a side question without interrupting the model": "fai una domanda a parte senza interrompere il modello",
+  "Add files and more": "Aggiungi file e altro",
 };

@@ -45,10 +45,10 @@ from rich.table import Table
 from rich.text import Text
 
 from freehand import (__version__, attachments, brand, btw, cli, connections, export, hooks, inputs, meter, questions,
-                      session, style, suggestions, tui, updates, usercommands)
+                      rewinds, session, style, suggestions, tui, updates, usercommands)
 from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import (PRICING, Agent, Cancelled, SessionBusy, base_model, catalog_pricing,
-                                    image_part, plan_signs)
+                                    estimate_tokens, image_part, plan_signs)
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots, warm_async
 from freehand.terminal_theme import TerminalTheme
 
@@ -58,7 +58,7 @@ COMMAND_GROUPS = [
     ("Conversation", {
         "/diff": "file changes since your last message (/diff all: since the first; /diff PATH: one file)",
         "/undo": "put the files back as they were before your last message",
-        "/btw": "ask about the current context (separate request, tools disabled)",
+        "/btw": "ask a side question without interrupting the model",
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
         "/context": "open the model's editable transcript in $EDITOR",
@@ -84,7 +84,7 @@ COMMAND_GROUPS = [
         "/skills": "the skills a new session here is told about",
         "/add-dir": "add a folder to @ file completion",
         "/remove-dir": "remove an additional folder from @ file completion",
-        "/suggestions": "choose next-question suggestions for all conversations",
+        "/suggestions": "turn suggestions for your next message on or off",
         "/theme": "dark or light colours, or auto (the terminal's)",
         "/vim": "vim keys in the input, or back to the usual ones",
         "/mouse": "turn mouse capture off (the terminal selects) or back on (wheel scrolls, drag copies)",
@@ -303,6 +303,79 @@ def user_item_text(item: Any) -> str:
     if isinstance(content, str):
         return content
     return " ".join(str(b.get("text", "")) for b in content or [] if isinstance(b, dict))
+
+
+def cut_point(items: list[Any], sent: list[dict[str, Any]], message: dict[str, Any],
+              record: dict[str, Any] | None) -> int | None:
+    """Where the transcript goes back to: before the item of *message*, one of the person's messages in *sent*
+    (the timeline's, with those delivered mid-turn), and any notes sent with it. None when a context edit took it out.
+    An edit moves the items, and a message can be repeated or quoted in another, so whole messages are paired in
+    order (their longest common subsequence). Of identical ones, the latest are taken as the ones kept."""
+    def key(text: str) -> str:
+        return export.user_text(text)[:200]           # an edit may have shortened a long message
+
+    texts = [key(e["text"]) for e in sent]
+    known = set(texts) - {""}
+    places = [(i, text) for i, item in enumerate(items) if (text := key(user_item_text(item))) in known]
+    best = [[0] * (len(places) + 1)]                  # pairs among the first a messages and the first b places
+    for text in texts:
+        row = [0]
+        for b, (_, kept) in enumerate(places):
+            row.append(best[-1][b] + 1 if kept == text else max(best[-1][b + 1], row[b]))
+        best.append(row)
+    a, b = len(texts), len(places)
+    while a and b:
+        if texts[a - 1] == places[b - 1][1]:
+            a, b = a - 1, b - 1
+            if sent[a] is message:
+                found, at = places[b][0], int((record or {}).get("items") or 0)
+                return at if record is not None and at <= found <= at + 2 else found
+        elif best[a - 1][b] >= best[a][b - 1]:
+            a -= 1
+        else:
+            b -= 1
+    return None
+
+
+def context_before(agent: Agent, session_dir: Path, sent: list[dict[str, Any]], message: dict[str, Any],
+                   record: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
+    """The model's context to go back to, before *message* (see cut_point()), and whether it is exactly that.
+    While the message is in the transcript, the edits made since stay. Once an edit took it out, or one of several
+    identical ones, the context is the one saved when it was sent."""
+    items, text = agent.items, export.user_text(message["text"])[:200]
+
+    def same(other: str) -> bool:
+        return export.user_text(other)[:200] == text
+
+    cut = cut_point(items, sent, message, record)
+    if cut is not None and sum(same(user_item_text(i)) for i in items) >= sum(same(e["text"]) for e in sent):
+        return items[:cut], True
+    later = sent[next(i for i, e in enumerate(sent) if e is message) + 1:]
+    until = next((e["ts"] for e in later if e.get("ts")), math.inf)
+    saved = rewinds.Saved(session_dir).before((record or {}).get("time"), message.get("ts") or math.inf, until,
+                                              lambda item: same(user_item_text(item)), agent.provider.name)
+    if saved is not None:
+        return saved, True
+    if cut is None:                                   # the nearest place: before the next message still there
+        cuts = (cut_point(items, sent, e, None) for e in later)
+        cut = next((c for c in cuts if c is not None), len(items))
+    return items[:cut], False
+
+
+def go_back(agent: Agent, items: list[dict[str, Any]]) -> None:
+    """Make *items*, from context_before(), the transcript."""
+    if items == agent.items[:len(items)]:
+        agent.cut_items(len(items))
+    else:
+        tokens = agent.context_est or int(agent.meta.get("last_context_tokens") or 0)
+        agent.context_est = estimate_tokens(tokens, agent.items, items)[0]
+        agent.cut_items(0)
+        agent.items, agent.edited_pending, agent.request_ends = items, False, []    # no edit is left to reject
+    agent.save_transcript()
+
+
+NOT_EXACT = ("Rewound, but no saved context was found, so the model may still remember some of what came after "
+             "this message.")
 
 
 def short_path(p: Path) -> str:
@@ -1625,7 +1698,7 @@ class Interactive:
         tokens = round(r.stream_chars / 4)
         if tokens:
             parts.append(f"↓ {kfmt(tokens).lower()} tokens")
-        if not self.stopping and not (self.prompt and self.prompt.question):   # there Esc is the dialog's
+        if not (self.stopping or self.asking or self.prompt and self.prompt.question):   # there Esc is the dialog's
             parts.append("esc to interrupt")
         doing = "Stopping" if self.stopping else r.doing()
         while len(parts) > 1 and tui.get_cwidth(doing) + len("  " + " · ".join(parts)) + 5 > width:
@@ -2182,14 +2255,14 @@ class Interactive:
         with self.queue_lock:
             if self.busy or self.suggestion_turn != result["turn"] or result["status"] == "pending":
                 return
-            if result["status"] == "ready" and suggestions.full_context(session.load_settings()):
+            if result["status"] == "ready" and session.load_settings().get("next_question") is True:
                 self.suggestion = suggestions.clean(result["text"])
                 self.refresh()
             else:
                 self.suggestion_turn = None
 
     def offer_suggestion(self) -> None:
-        if not suggestions.full_context(self.agent.cfg) or not self.prompt:
+        if self.agent.cfg.get("next_question") is not True or not self.prompt:
             return
         turn = self.suggestion_turn = suggestions.turn_id(self.agent)
 
@@ -2200,11 +2273,11 @@ class Interactive:
                 self.suggestion_timer = None
                 if (self.busy or not self.prompt or self.prompt.buffer.text or self.asking or self.prefill
                         or not self.prompt.app.is_running or self.agent.locked_elsewhere()
-                        or not suggestions.full_context(session.load_settings())):
+                        or session.load_settings().get("next_question") is not True):
                     self.suggestion_turn = None
                     return
                 try:
-                    result = self.suggestions.request(turn, self.agent.cfg, [], parent=self.agent)
+                    result = self.suggestions.request(turn, self.agent)
                 except OSError:  # suggestions are optional, including when the cache cannot be reserved
                     self.suggestion_turn = None
                     return
@@ -2325,6 +2398,7 @@ class Interactive:
         self.agent.sync()                    # turns run meanwhile by another Freehand on this session come first
         session.apply_conversation_settings(self.agent)
         asked, at, sent = text, len(self.agent.items), time.time()
+        rewinds.save(self.agent, self.agent.items, sent)
 
         def record(commit: str | None) -> None:
             with self.snap_lock:
@@ -2481,22 +2555,12 @@ class Interactive:
     def save_messages(self, records: list[dict[str, Any]]) -> None:
         session._atomic_write_json(self.dir / "messages.json", records)
 
-    def cut_point(self, record: dict[str, Any] | None, text: str, nth: int) -> int | None:
-        """Where the transcript goes back to: before the message's item (and any notes sent with it). None when the
-        message is no longer in the transcript (a context edit took it out)."""
-        items, snippet = self.agent.items, text.strip()[:200]
-        found = [i for i, item in enumerate(items) if snippet and snippet in user_item_text(item)]
-        if record is not None:
-            at = int(record.get("items") or 0)
-            if any(at <= i <= at + 2 for i in found):
-                return at
-        return found[min(nth, len(found) - 1)] if found else None
-
     def rewind(self) -> None:
         """Esc Esc: rewind to before one of your messages, with the conversation, the files or
         both; the message goes back into the input."""
         self._wait_snapshot()
-        shown = [e for e in export.timeline(self.dir) if e["kind"] == "user" and not e.get("queued")]
+        sent = [e for e in export.timeline(self.dir) if e["kind"] == "user"]
+        shown = [e for e in sent if not e.get("queued")]
         if not shown:
             self.say("Nothing to rewind yet.", "dim")
             return
@@ -2511,7 +2575,6 @@ class Interactive:
             return
         record = records[pick - offset] if 0 <= pick - offset < len(records) else None
         text = shown[pick]["text"]
-        cut = self.cut_point(record, text, sum(1 for f in firsts[:pick] if f == firsts[pick]))
         changes: list[tuple[str, str]] = []
         if (record and record.get("commit") and not self.snaps.disabled
                 and self.snaps.has_checkpoint(record["commit"])):
@@ -2521,13 +2584,9 @@ class Interactive:
                 changes = []
         files = f"{len(changes)} file{'s' * (len(changes) != 1)}"
         options = ([("Restore code and conversation", f"{files} and everything from this message on")]
-                   if changes and cut is not None else [])
-        options += [("Restore conversation", "keep the files as they are")] if cut is not None else []
+                   if changes else [])
+        options.append(("Restore conversation", "keep the files as they are"))
         options += [("Restore code", f"{files}; keep the conversation")] if changes else []
-        if not options:
-            self.say("Nothing to restore: the files have not changed since, and a context edit took this message "
-                     "out of the transcript.", "dim")
-            return
         options.append(("Never mind", ""))
         choice = self.select(f"Rewind to before “{tui.fit(firsts[pick], 50)}”", options, filterable=False)
         if choice is None or options[choice][0] == "Never mind":
@@ -2545,14 +2604,15 @@ class Interactive:
             except SnapshotError as exc:
                 self.say(f"The files could not be restored: {exc}", "err")
                 return
-        if "conversation" in what and cut is not None:
-            self.agent.cut_items(cut)
-            self.agent.save_transcript()
+        exact = True
+        if "conversation" in what:
+            items, exact = context_before(self.agent, self.dir, sent, shown[pick], record)
+            go_back(self.agent, items)
             self.questions.clear()
             self.agent.journal("rewind", users=pick)
             self.agent.save_meta()
             self.save_messages(records[:max(pick - offset, 0)])
-            self.fresh = self.fresh or cut == 0
+            self.fresh = self.fresh or not items
             self.context_estimate = None
             if "code" not in what and changes:
                 self.agent.notes.append("[harness] the user rewound the conversation to before one of their messages; "
@@ -2566,6 +2626,8 @@ class Interactive:
             "Restore code and conversation": f"the conversation and {files}",
             "Restore conversation": "the conversation; the files stay as they are",
             "Restore code": f"{files}; the conversation stays"}[what] + ".", "ok")
+        if not exact:
+            self.say(NOT_EXACT, "warn")
 
     def redraw_conversation(self, every: bool = False) -> None:
         """After a rewind, the full screen shows the conversation as it now is (*every*: all of its steps)."""
@@ -2778,14 +2840,18 @@ class Interactive:
 
         def render(answer: str, width: int) -> list[tui.Fragments]:
             screen = tui.ScreenLog()
-            console = Console(file=screen, width=width, force_terminal=True, highlight=False, color_system="standard")
+            # the colours of the conversation above it
+            console = Console(file=screen, width=width, force_terminal=True, highlight=False, legacy_windows=False,
+                              color_system=self.c.color_system or "standard")  # type: ignore[arg-type]
+            console.push_theme(style.rich_theme(self.renderer.p))
             console.print(Md(answer, self.renderer.syntax))
             return screen.view(len(screen.lines))
 
         self.asking = "Side question"
         try:
-            tui.side_answer(clean(text), question.answer, render, style=self.style, input=self.pt_input,
-                            output=self.pt_output, log=self.log)
+            tui.side_answer(clean(text), question.answer, render, lambda: clean(question.note),
+                            lambda: self.activity() if self.busy else [], style=self.style,
+                            input=self.pt_input, output=self.pt_output, log=self.log)
         finally:
             question.cancel()
             self.asking = None
@@ -2803,20 +2869,16 @@ class Interactive:
         elif cmd == "/help":
             self.help()
         elif cmd == "/suggestions":
-            settings = session.read_settings()
-            current = 2 if suggestions.full_context(settings) else int(settings.get("next_question") is True)
-            choices = [("Off", "no extra requests"), ("Web only", "recent conversation text only"),
-                       ("Terminal and web", "full model context, including tool results and images")]
-            pick = self.select("Next question", choices, initial=current, filterable=False,
-                               subtitle="All conversations. Each suggestion is a separate, potentially billable "
-                                        "request to the current model, outside the session cost counter.")
+            current = int(session.read_settings().get("next_question") is True)
+            choices = [("Off", "no extra requests"),
+                       ("On", "after a reply, when the prompt cache should cover most of the request")]
+            pick = self.select("Suggest your next message", choices, initial=current, filterable=False,
+                               subtitle="For all conversations. Each suggestion sends the conversation to its model "
+                                        "once more, which may add some cost outside the session counter.")
             if pick is not None and pick != current:
-                with session._settings_lock():
-                    settings = session.read_settings()
-                    settings.update(next_question=pick != 0, next_question_context=pick == 2)
-                    session.write_settings(settings)
+                session.save_setting("next_question", pick == 1)
                 session.apply_conversation_settings(self.agent)
-                self.say("Next question: " + choices[pick][0])
+                self.say("Suggestions: " + choices[pick][0].lower())
         elif cmd in ("/add-dir", "/remove-dir"):
             self.additional_directory(arg, remove=cmd == "/remove-dir")
         elif cmd == "/model":
@@ -3965,7 +4027,9 @@ def run_headless(session_dir: Path, *, console: Console, json_out: Any = None, m
         snaps = Snapshots(session_dir, workdir)
         commit = _headless_record(snaps, text)
         try:
-            _headless_message(session_dir, text, at, commit, time.time())
+            when = time.time()
+            rewinds.save(agent, agent.items[:at], when)
+            _headless_message(session_dir, text, at, commit, when)
             yield
         finally:
             _headless_finish(snaps, commit)

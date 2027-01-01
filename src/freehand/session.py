@@ -18,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterator
 
-from freehand import modelmetadata, safepath
+from freehand import modelmetadata, rewinds, safepath
 from freehand.runtime import auth, imagefiles, osutil, providers
 from freehand.runtime.agent import DEFAULT_CONFIG, Agent, base_model, supports_persistent
 
@@ -192,8 +192,7 @@ def load_settings() -> dict[str, Any]:
         return {}
 
 
-CONVERSATION_DEFAULTS = {"progress_updates": True, "request_user_input": True, "next_question": False,
-                         "next_question_context": False}
+CONVERSATION_DEFAULTS = {"progress_updates": True, "request_user_input": True, "next_question": False}
 
 
 def apply_conversation_settings(agent: Agent) -> bool:
@@ -381,8 +380,6 @@ def save_setting(key: str, value: Any) -> None:
     with _settings_lock():
         data = read_settings()
         data[key] = value
-        if key == "next_question" and value is False:
-            data.pop("next_question_context", None)  # turning it back on starts with the narrow consent again
         sync_connection(data)
         write_settings(data)
 
@@ -1075,6 +1072,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
             shutil.copytree(d / name, new / name)
     (new / "log").mkdir(exist_ok=True)
     copy_journal(d, new)
+    rewinds.copy(d, new)
     meta = {}
     try:
         meta = json.loads(osutil.read_text((d / ".state" / "meta.json")))

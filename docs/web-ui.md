@@ -65,7 +65,10 @@ add model tools, change messages, or introduce automatic agent workflows.
   one in use ticked. During a conversation the composer returns to the bottom.
 - The side panel's tabs (Changes, Files, Git, Preview) are a segmented control in its header; Activity opens from the
   sidebar. Opened from the header, the panel shows the tab last chosen while it has something to show (Preview only
-  where a site was opened), else the conversation's changes, else its files. Empty tabs say what would be there.
+  where a site was opened), else the conversation's changes, else its files. On a project's start page, Files opens
+  an empty conversation and shows its folder without sending a message or calling a model. No project and a
+  preselected new worktree keep the explicit start button: browsing must not create a private folder, branch,
+  worktree, or run setup scripts. Empty tabs say what would be there.
   In Files, the folder is a path of steps; a row's ⋯ button (or a right-click) has its actions, and the ⋯ beside the
   path has the list's options and the folder's actions. A file opened from the list has a back button.
 - Preview has a browser's bar: reload, the address (a local one only), panel or phone width, and open in your
@@ -113,18 +116,21 @@ add model tools, change messages, or introduce automatic agent workflows.
 
 ## Composer and model picker
 
-- In an open conversation, type `/btw QUESTION` for a streaming Markdown answer, even during a turn.
-  Press Esc to dismiss it. This uses a [separate model request](usage.md) and may incur additional costs.
+- **+** in the composer attaches images or files, and opens the additional folders, a side question, skills and MCP
+  servers. Pasting or dropping files works as before, and `/` still lists every command.
+- In an open conversation, type `/btw QUESTION` to ask about it in the side panel, even during a turn. You can ask
+  follow-up questions there. They are not saved, and reloading the page clears them. Each one is a
+  [separate model request](usage.md) and may incur additional costs.
 
 - **Settings → General → Next question** optionally suggests your next message in grey after a reply. Off by
   default, with a cost warning: each suggestion is a separate model request. Only Tab or Right fills the editor,
   never sends. Clicking the hint only focuses the editor. Clearing the editor after accepting restores the same
-  suggestion, without another request. **Full context and terminal suggestions** is a separate opt-in that
-  includes tool results and images and enables suggestions in the terminal too.
+  suggestion, without another request. A suggestion is skipped when the
+  conversation's prompt cache should not cover most of the request.
   Escape explicitly dismisses it; attachments and IME composition also dismiss it. Switching sessions preserves
   already-generated suggestions: returning restores the cached result without another model request. Results are
   cached per completed turn, including failures and cancellations;
-  see [configuration](config.md#optional-next-question-suggestions-web-and-desktop).
+  see [configuration](config.md#optional-next-message-suggestions).
 
 - Images and text files attach their contents. Other desktop files (including spreadsheets and PDFs) appear as
   removable cards with a filename, type and size; macOS/Windows add a system thumbnail when available. They send

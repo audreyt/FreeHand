@@ -1,11 +1,10 @@
 export default {
-  "Full context and terminal suggestions": "Полный контекст и подсказки в терминале",
-  "Use the full model context, including tool results and images, in the terminal and web.":
-    "Использовать весь контекст модели, включая результаты инструментов и изображения, в терминале и браузере.",
-  ["Each suggestion sends the full context, including tool results and images, to the current model. "
-    + "This may cost more even with prompt caching. No tools run."]:
-    "Для каждой подсказки текущей модели передаётся весь контекст, включая результаты инструментов и "
-      + "изображения. Расходы могут вырасти даже при кешировании. Инструменты не запускаются.",
+  "This connection does not support side questions.": "Это подключение не поддерживает побочные вопросы.",
+  "Stopped after 2 minutes. The answer may be incomplete.": "Остановлено через 2 минуты. Ответ может быть неполным.",
+  "The answer was cut off before it finished.": "Ответ оборвался, не закончившись.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Вместо ответа модель попыталась использовать инструмент. Попробуйте переформулировать вопрос.",
+  "No answer was returned.": "Ответ не получен.",
   "Side question": "Попутный вопрос",
   "Side questions take text only.": "Попутный вопрос может содержать только текст.",
   "ask about the current context (separate request, tools disabled)":
@@ -926,6 +925,10 @@ export default {
   "Nothing to go back to yet": "Пока не к чему вернуться",
   "Nothing to revert": "Нет изменений для отмены",
   "Nothing used on this plan in this period.": "За этот период на этом тарифе ничего не использовано.",
+  ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+    + "Git panel, then commit again."]:
+    "Коммит не создан: есть неразрешённые конфликты в $1. Разрешите их, добавьте файлы в индекс на "
+      + "панели Git и создайте коммит снова.",
   "Notifications": "Уведомления",
   ["Notifications are blocked for this page: allow them in the browser's settings for this site, "
       + "then choose Notify again."]:
@@ -1017,6 +1020,8 @@ export default {
   "Pinned": "Закреплённые",
   "Pinned to the top": "Закреплено вверху",
   "Pinned to the top of the list": "Закреплено вверху списка",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP не шифруется: другие люди в сети могут прочитать ваш ключ API и сообщения.",
   "Plan limits": "Лимиты тарифа",
   "Pop stash": "Применить изменения и удалить запись из stash",
   "Press keys…": "Нажмите клавиши…",
@@ -1164,6 +1169,9 @@ export default {
   "Reviewed ones leave this list; All still has them.":
     "Просмотренные элементы исчезают из этого списка, но остаются в разделе «Все».",
   "Rewind": "Откатить",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "Откат выполнен, но сохранённый контекст не найден, поэтому модель может помнить часть "
+      + "того, что было после этого сообщения.",
   "Rewound": "Откат выполнен",
   "Room between lines of lists and messages": "Межстрочный интервал в списках и сообщениях",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1365,6 +1373,8 @@ export default {
   "The conversation starts in a new folder on branch $1, from $2":
     "Беседа начнётся в новой папке в ветке $1 на основе $2",
   "The conversation will go back to before this message.": "Беседа вернётся к состоянию до этого сообщения.",
+  "The current branch changed. Review the branch and try again.":
+    "Текущая ветка изменилась. Проверьте ветку и повторите попытку.",
   "The diff is long; only its beginning is shown.": "Результат сравнения слишком длинный. Показано только его начало.",
   "The editor that Open in editor uses": "Редактор для команды «Открыть в редакторе»",
   "The file checkpoint is still being saved. Only the conversation will be undone.":
@@ -1431,12 +1441,13 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "Это двоичный файл или текст не в кодировке UTF-8. Скачайте файл или откройте его в приложении.",
   "This is the folder Freehand was opened in: it stays": "В этой папке был открыт Freehand, поэтому убрать её нельзя",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Расходы могут увеличиться. Для каждой подсказки последние сообщения беседы отправляются её модели "
-      + "отдельным запросом. Его стоимость не учитывается в счётчике расходов беседы. Отмена не приведёт к "
-      + "возврату платы за уже учтённые токены. Подсказки никогда не отправляются автоматически.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Для каждой подсказки разговор ещё раз отправляется его модели отдельным запросом, который не входит "
+      + "в счётчик расходов. Freehand отправляет его, только если кэш запросов должен покрыть большую часть, "
+      + "и прекращает подсказки в разговоре, где этого не произошло. Небольшие расходы всё же возможны. "
+      + "Подсказки никогда не отправляются сами.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Эта модель наследует настройки подключения по умолчанию. Если лимит вывода не задан, "
       + "используется значение по умолчанию для среды выполнения.",
@@ -1493,7 +1504,7 @@ export default {
   "Unarchived": "Извлечено из архива",
   "Undo": "Отменить",
   "Undo restore": "Отменить восстановление",
-  "Undo these": "Отменить выбранное",
+  "Undo these": "Отменить все изменения",
   "Undo those changes": "Отменить эти изменения",
   "Unknown model": "Неизвестная модель",
   "Unpin": "Открепить",
@@ -1519,6 +1530,8 @@ export default {
     "Имя переменной с ключом должно быть в верхнем регистре, например CUSTOM_API_KEY.",
   "Use folder name": "Использовать имя папки",
   "Use for new conversations": "Использовать для новых бесед",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "Используйте HTTPS для узла за пределами вашей сети: по HTTP ключ API был бы отправлен без шифрования.",
   "Use worktree": "Использовать рабочее дерево",
   "Use your ChatGPT plan": "Использовать подписку ChatGPT",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1608,6 +1621,10 @@ export default {
   "Your model. Your files. Room to get things done.": "Ваша модель. Ваши файлы. Простор для работы.",
   "Your resource's name, as it appears in its endpoint address.":
     "Имя вашего ресурса в том виде, в котором оно указано в адресе конечной точки.",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "Ваша оболочка запускалась слишком долго, поэтому Freehand не смог прочитать заданные в ней ключи "
+      + "API. Сохраните ключ в настройках или уберите медленные команды из файлов запуска оболочки.",
   "Your skills": "Ваши навыки",
   "Zoom in": "Увеличить масштаб",
   "Zoom level": "Масштаб",
@@ -1895,4 +1912,11 @@ export default {
   "Remove worktree?": "Удалить рабочее дерево?",
   "Remove skill?": "Удалить навык?",
   "restored": "Восстановлено",
+  "Ask a side question": "Задать побочный вопрос",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Спросите об этом разговоре, не прерывая его. Модель отвечает на основе того, что уже видела.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Временно: не сохраняется и исчезает при перезагрузке страницы",
+  "ask a side question without interrupting the model": "задать побочный вопрос, не прерывая модель",
+  "Add files and more": "Добавить файлы и другое",
 };

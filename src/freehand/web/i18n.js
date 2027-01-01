@@ -2,12 +2,18 @@
 (() => {
   // Canonical English keys and Simplified Chinese. Keep the other packs in sync with scripts/web_locales.py.
   const zh = {
-    "Full context and terminal suggestions": "完整上下文与终端建议",
-    "Use the full model context, including tool results and images, in the terminal and web.":
-      "终端和网页使用完整的模型上下文，包括工具结果和图片。",
-    ["Each suggestion sends the full context, including tool results and images, to the current model. "
-      + "This may cost more even with prompt caching. No tools run."]:
-      "每次生成建议都会把完整上下文（包括工具结果和图片）发给当前模型。即使使用提示缓存也可能增加费用。不会运行工具。",
+    "This connection does not support side questions.": "此连接不支持顺便提问。",
+    "Stopped after 2 minutes. The answer may be incomplete.": "2 分钟后已停止，回答可能不完整。",
+    "The answer was cut off before it finished.": "回答尚未完成就被截断。",
+    "The model tried to use a tool instead of answering. Try rephrasing the question.": "模型没有回答，而是试图调用工具。请换个问法再试。",
+    "No answer was returned.": "没有返回回答。",
+    "Add files and more": "添加文件和更多",
+    "Temporary: not saved, and cleared when the page reloads": "临时对话：不会保存，刷新页面后清空",
+    "Ask a side question": "顺便问一下",
+    ["Ask about this conversation without interrupting it. The model answers from what it "
+      + "has already seen."]:
+      "在不打断当前任务的情况下，问问关于这个对话的事。模型只根据它已经看到的内容回答。",
+    "ask a side question without interrupting the model": "顺便问一句，不打断模型",
     "Side question": "顺便问一下",
     "Side questions take text only.": "只能输入文字，不能添加附件。",
     "ask about the current context (separate request, tools disabled)": "根据当前上下文提问（单独请求，禁用工具）",
@@ -797,6 +803,8 @@
     "Nothing to go back to yet": "还没有可回退的内容",
     "Nothing to revert": "没有可还原的改动",
     "Nothing used on this plan in this period.": "这段时间没有使用该订阅。",
+    ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+      + "Git panel, then commit again."]: "未提交任何内容：$1 中还有未解决的冲突。请先解决冲突，在 Git 面板中暂存这些文件，然后重新提交。",
     "Notifications": "通知",
     ["Notifications are blocked for this page: allow them in the browser's settings for this site, then "
       + "choose Notify again."]: "此页面的通知已被阻止：请在浏览器的网站设置中允许通知，然后再次选择“通知”。",
@@ -877,6 +885,8 @@
     "Pinned": "已置顶",
     "Pinned to the top": "已置顶",
     "Pinned to the top of the list": "已置顶",
+    "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+      "HTTP 连接未加密：网络中的其他人可能读取你的 API 密钥和消息。",
     "Plan limits": "订阅额度",
     "Pop stash": "恢复最近的贮藏",
     "Press keys…": "按下快捷键…",
@@ -1007,6 +1017,8 @@
     "Review feedback": "评审反馈",
     "Reviewed ones leave this list; All still has them.": "标为已查看后会离开这个列表，“全部”里仍然能找到。",
     "Rewind": "回退",
+    "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+      "已回退，但没找到当时的存档，模型可能还记得这条消息之后的部分内容。",
     "Rewound": "已回退",
     "Room between lines of lists and messages": "列表与消息的行距",
     "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1187,6 +1199,7 @@
       + "without touching your checkout. Name the branch:"]: "会话将获得独立目录，基于 $1 新建分支，可与其他会话并行而不影响当前检出。分支名：",
     "The conversation starts in a new folder on branch $1, from $2": "会话将在新目录中开始，分支 $1，基于 $2",
     "The conversation will go back to before this message.": "对话将回退到这条消息发送之前。",
+    "The current branch changed. Review the branch and try again.": "当前分支已改变。请检查分支后重试。",
     "The diff is long; only its beginning is shown.": "差异较长，仅显示开头部分。",
     "The editor that Open in editor uses": "“在编辑器中打开”使用的编辑器",
     "The file checkpoint is still being saved. Only the conversation will be undone.": "文件检查点仍在保存中，本次仅回退对话。",
@@ -1238,10 +1251,11 @@
     "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
       "此文件是二进制文件或不是 UTF-8 文本，可以下载后查看。",
     "This is the folder Freehand was opened in: it stays": "这是 Freehand 启动时所在的文件夹，会一直保留",
-    ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-      + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-      + "Suggestions never send themselves."]:
-      "这可能会增加您的费用。每条建议会通过独立请求，将近期对话文字发给对应会话所用的模型，不计入会话内的费用统计。取消无法撤销已计费的 tokens。建议绝不会自动发送。",
+    ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+      + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+      + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+      "每条建议会把对话再发给对应的模型一次，这是独立请求，不计入会话内的费用统计。只有预计大部分内容能用上提示缓存时，Freehand "
+        + "才会发送；如果某个对话没用上缓存，就不再为它生成建议。仍可能产生少量费用。建议绝不会自动发送。",
     "This model inherits connection defaults. Empty output uses the runtime default.": "此模型沿用连接默认限额，输出上限留空时使用运行时默认值。",
     "This month": "本月",
     ["This replaces the entire file with the version from before your last message. Any later manual "
@@ -1304,6 +1318,8 @@
     "Use an uppercase key variable, such as CUSTOM_API_KEY.": "请使用大写密钥变量名，例如 CUSTOM_API_KEY。",
     "Use folder name": "使用文件夹名",
     "Use for new conversations": "用于新会话",
+    "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+      "不在你本地网络中的地址请使用 HTTPS：HTTP 会以明文发送 API 密钥。",
     "Use worktree": "使用工作树",
     "Use your ChatGPT plan": "使用你的 ChatGPT 订阅",
     ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1383,6 +1399,9 @@
     "Your manual limits are kept. You can also set limits for individual models below.": "已保留手动限额，也可在下方为单个模型设置限额。",
     "Your model. Your files. Room to get things done.": "用你选择的模型，在你的文件里，把想法变成成果。",
     "Your resource's name, as it appears in its endpoint address.": "资源名称，即端点地址中的那一段。",
+    ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+      + "in Settings, or remove slow commands from your shell's startup files."]:
+      "你的 shell 启动太慢，Freehand 未能读取其中设置的 API 密钥。请在设置中保存密钥，或从 shell 启动文件中移除较慢的命令。",
     "Your skills": "你的技能",
     "Zoom in": "放大",
     "Zoom level": "缩放比例",
@@ -1688,6 +1707,10 @@
     [/^Deleted “(.+)”$/, "Deleted “$1”"],
     [/^Restored “(.+)”$/, "Restored “$1”"],
     [/^(\d+) files? put back$/, "$1 files put back", "$1 file put back"],
+    [new RegExp("^Nothing was committed: there are unresolved conflicts in ([\\s\\S]+)\\. Resolve them, "
+      + "stage the files in the Git panel, then commit again\\.$"),
+      "Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the Git "
+      + "panel, then commit again."],
     [/^The files could not be restored: Cannot restore (.+): a folder is in the way\. No files were changed\.$/,
       "The files could not be restored: Cannot restore $1: a folder is in the way. No files were changed."],
     [/^Model: (.+), for this new session$/, "Model: $1, for this new session"],
@@ -1775,6 +1798,11 @@
     if (Object.hasOwn(messages, source)) return messages[source];
     const key = source.trim();
     if (key !== source && Object.hasOwn(messages, key)) return messages[key];
+    // toast() capitalizes copy confirmations. Keep the English source for the next language switch.
+    if (key.endsWith(" copied")) {
+      const label = key.toLowerCase();
+      if (Object.hasOwn(messages, label)) return cap(messages[label]);
+    }
     for (const [re, id, singular] of patterns) {
       const match = re.exec(key);
       if (!match) continue;
@@ -1888,6 +1916,7 @@
     document.documentElement.lang = code === "zh" ? "zh-CN" : code;
     const title = $("title");
     if (!view.state?.title && !title.isContentEditable) title.textContent = translate("New conversation");
+    localize(title, "title", title.title);
     title.dataset.archived = pack ? translate("Archived") : "archived";
     if (changed) {
       // Only refresh controls inside rendered Markdown, never walk or translate the author's prose.

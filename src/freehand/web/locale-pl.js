@@ -1,11 +1,10 @@
 export default {
-  "Full context and terminal suggestions": "Pełny kontekst i sugestie w terminalu",
-  "Use the full model context, including tool results and images, in the terminal and web.":
-    "Używaj całego kontekstu modelu, w tym wyników narzędzi i obrazów, w terminalu i w przeglądarce.",
-  ["Each suggestion sends the full context, including tool results and images, to the current model. "
-    + "This may cost more even with prompt caching. No tools run."]:
-    "Każda sugestia wysyła pełny kontekst, w tym wyniki narzędzi i obrazy, do bieżącego modelu. Koszt "
-      + "może wzrosnąć nawet przy użyciu pamięci podręcznej. Narzędzia nie są uruchamiane.",
+  "This connection does not support side questions.": "To połączenie nie obsługuje pytań pobocznych.",
+  "Stopped after 2 minutes. The answer may be incomplete.": "Zatrzymano po 2 minutach. Odpowiedź może być niepełna.",
+  "The answer was cut off before it finished.": "Odpowiedź została ucięta przed końcem.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Model próbował użyć narzędzia zamiast odpowiedzieć. Spróbuj inaczej sformułować pytanie.",
+  "No answer was returned.": "Nie otrzymano odpowiedzi.",
   "Side question": "Pytanie poboczne",
   "Side questions take text only.": "Pytania poboczne mogą zawierać tylko tekst.",
   "ask about the current context (separate request, tools disabled)":
@@ -927,6 +926,10 @@ export default {
   "Nothing to go back to yet": "Nie ma jeszcze do czego wrócić",
   "Nothing to revert": "Brak zmian do cofnięcia",
   "Nothing used on this plan in this period.": "Brak użycia w ramach tego planu w tym okresie.",
+  ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+    + "Git panel, then commit again."]:
+    "Niczego nie zatwierdzono: w $1 są nierozwiązane konflikty. Rozwiąż je, dodaj pliki do indeksu w "
+      + "panelu Git, a następnie ponownie utwórz commit.",
   "Notifications": "Powiadomienia",
   ["Notifications are blocked for this page: allow them in the browser's settings for this site, "
       + "then choose Notify again."]:
@@ -1019,6 +1022,8 @@ export default {
   "Pinned": "Przypięte",
   "Pinned to the top": "Przypięto na górze",
   "Pinned to the top of the list": "Przypięto na górze listy",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP nie jest szyfrowane: inne osoby w sieci mogą odczytać klucz API i wiadomości.",
   "Plan limits": "Limity planu",
   "Pop stash": "Zastosuj i usuń wpis ze schowka Git",
   "Press keys…": "Naciśnij klawisze…",
@@ -1166,6 +1171,9 @@ export default {
   "Reviewed ones leave this list; All still has them.":
     "Sprawdzone pozycje znikają z tej listy, ale nadal są widoczne w sekcji „Wszystkie”.",
   "Rewind": "Cofnij rozmowę",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "Cofnięto, ale nie znaleziono zapisanego kontekstu, więc model może nadal pamiętać część "
+      + "tego, co nastąpiło po tej wiadomości.",
   "Rewound": "Cofnięto rozmowę",
   "Room between lines of lists and messages": "Odstępy między wierszami list i wiadomości",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1370,6 +1378,8 @@ export default {
     "Rozmowa rozpocznie się w nowym folderze na gałęzi $1 utworzonej na podstawie $2",
   "The conversation will go back to before this message.":
     "Rozmowa zostanie przywrócona do stanu sprzed tej wiadomości.",
+  "The current branch changed. Review the branch and try again.":
+    "Bieżąca gałąź się zmieniła. Sprawdź gałąź i spróbuj ponownie.",
   "The diff is long; only its beginning is shown.": "Porównanie jest długie. Wyświetlono tylko jego początek.",
   "The editor that Open in editor uses": "Edytor używany przez polecenie „Otwórz w edytorze”",
   "The file checkpoint is still being saved. Only the conversation will be undone.":
@@ -1436,12 +1446,13 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "To plik binarny lub tekst w kodowaniu innym niż UTF-8. Pobierz go lub otwórz w aplikacji.",
   "This is the folder Freehand was opened in: it stays": "To folder, w którym otwarto Freehand. Pozostanie na liście",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Może to zwiększyć koszty. Każda sugestia wymaga wysłania ostatniego fragmentu rozmowy do modelu tej "
-      + "rozmowy w osobnym żądaniu, którego koszt nie jest uwzględniany w liczniku kosztów rozmowy. "
-      + "Anulowanie nie cofnie naliczonych już opłat za tokeny. Sugestie nigdy nie są wysyłane automatycznie.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Każda sugestia wysyła rozmowę jeszcze raz do jej modelu w osobnym żądaniu, którego nie obejmuje "
+      + "licznik kosztów. Freehand wysyła je tylko wtedy, gdy pamięć podręczna promptów powinna pokryć "
+      + "większość, i przestaje w rozmowie, w której to się nie uda. Nadal może to powodować niewielki "
+      + "koszt. Sugestie nigdy nie wysyłają się same.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Ten model dziedziczy domyślne ustawienia połączenia. Jeśli pole wyjścia jest puste, obowiązuje "
       + "wartość domyślna środowiska uruchomieniowego.",
@@ -1526,6 +1537,8 @@ export default {
     "Użyj nazwy zmiennej klucza zapisanej wielkimi literami, np. CUSTOM_API_KEY.",
   "Use folder name": "Użyj nazwy folderu",
   "Use for new conversations": "Używaj w nowych rozmowach",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "Użyj HTTPS dla hosta spoza własnej sieci: HTTP wysłałoby klucz API bez szyfrowania.",
   "Use worktree": "Użyj drzewa roboczego",
   "Use your ChatGPT plan": "Użyj swojego planu ChatGPT",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1614,6 +1627,10 @@ export default {
   "Your model. Your files. Room to get things done.": "Twój model. Twoje pliki. Przestrzeń do pracy.",
   "Your resource's name, as it appears in its endpoint address.":
     "Nazwa zasobu w postaci, w jakiej występuje w adresie jego punktu końcowego.",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "Powłoka uruchamiała się zbyt długo, więc Freehand nie mógł odczytać ustawionych w niej kluczy API. "
+      + "Zapisz klucz w ustawieniach lub usuń wolne polecenia z plików startowych powłoki.",
   "Your skills": "Twoje umiejętności",
   "Zoom in": "Powiększ",
   "Zoom level": "Poziom powiększenia",
@@ -1902,4 +1919,11 @@ export default {
   "Remove worktree?": "Usunąć drzewo robocze?",
   "Remove skill?": "Usunąć umiejętność?",
   "restored": "Przywrócono",
+  "Ask a side question": "Zadaj pytanie poboczne",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Zapytaj o tę rozmowę, nie przerywając jej. Model odpowiada na podstawie tego, co już widział.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Tymczasowe: nie jest zapisywane i znika po ponownym wczytaniu strony",
+  "ask a side question without interrupting the model": "zadaj pytanie poboczne bez przerywania pracy modelu",
+  "Add files and more": "Dodaj pliki i nie tylko",
 };

@@ -1,10 +1,10 @@
 export default {
-  "Full context and terminal suggestions": "全コンテキストとターミナルでの提案",
-  "Use the full model context, including tool results and images, in the terminal and web.":
-    "ターミナルとウェブで、ツールの結果や画像を含むモデルの全コンテキストを使用します。",
-  ["Each suggestion sends the full context, including tool results and images, to the current model. "
-    + "This may cost more even with prompt caching. No tools run."]:
-    "提案のたびにツールの結果や画像を含む全コンテキストを現在のモデルに送信します。プロンプトキャッシュを使用しても料金が増える場合があります。ツールは実行しません。",
+  "This connection does not support side questions.": "この接続では補足の質問を利用できません。",
+  "Stopped after 2 minutes. The answer may be incomplete.": "2 分経過したため停止しました。回答が不完全な可能性があります。",
+  "The answer was cut off before it finished.": "回答が途中で途切れました。",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "モデルが回答せずにツールを使おうとしました。質問の表現を変えてお試しください。",
+  "No answer was returned.": "回答が返されませんでした。",
   "Side question": "ちょっと質問",
   "Side questions take text only.": "質問にはテキストのみ入力できます。",
   "ask about the current context (separate request, tools disabled)": "現在のコンテキストについて質問する（別のリクエスト、ツール無効）",
@@ -837,6 +837,8 @@ export default {
   "Nothing to go back to yet": "まだ戻れる履歴がありません",
   "Nothing to revert": "元に戻す変更はありません",
   "Nothing used on this plan in this period.": "この期間にこのプランの利用はありません。",
+  ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+    + "Git panel, then commit again."]: "何もコミットされていません：$1 に未解決の競合があります。競合を解決し、Git パネルでファイルをステージしてから、もう一度コミットしてください。",
   "Notifications": "通知",
   ["Notifications are blocked for this page: allow them in the browser's settings for this site, "
       + "then choose Notify again."]:
@@ -920,6 +922,8 @@ export default {
   "Pinned": "ピン留め済み",
   "Pinned to the top": "先頭に固定しました",
   "Pinned to the top of the list": "リストの先頭に固定しました",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP 接続は暗号化されません。ネットワーク上の他の人に API キーやメッセージを読み取られる可能性があります。",
   "Plan limits": "プランの利用上限",
   "Pop stash": "スタッシュを適用して削除",
   "Press keys…": "キーを押してください…",
@@ -1053,6 +1057,8 @@ export default {
   "Review feedback": "レビューのフィードバック",
   "Reviewed ones leave this list; All still has them.": "確認済みの項目はこのリストから消えますが、「すべて」には引き続き表示されます。",
   "Rewind": "巻き戻す",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "巻き戻しましたが、保存されたコンテキストが見つからなかったため、このメッセージより後の内容の一部をモデルが覚えている可能性があります。",
   "Rewound": "巻き戻しました",
   "Room between lines of lists and messages": "リストやメッセージの行間",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1239,6 +1245,7 @@ export default {
     "$1 から新しいブランチを作成し、会話専用のフォルダーを用意します。現在のチェックアウトに影響を与えずに、他の会話と並行して作業できます。ブランチ名を入力してください：",
   "The conversation starts in a new folder on branch $1, from $2": "$2 を起点とするブランチ $1 の新しいフォルダーで会話を開始します",
   "The conversation will go back to before this message.": "会話はこのメッセージの直前の状態に戻ります。",
+  "The current branch changed. Review the branch and try again.": "現在のブランチが変わりました。ブランチを確認して、もう一度お試しください。",
   "The diff is long; only its beginning is shown.": "差分が長いため、冒頭のみ表示しています。",
   "The editor that Open in editor uses": "「エディターで開く」で使用するエディター",
   "The file checkpoint is still being saved. Only the conversation will be undone.": "ファイルのチェックポイントを保存中です。会話のみが元に戻ります。",
@@ -1293,11 +1300,11 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "このファイルはバイナリファイルか、UTF-8 以外のテキストです。ダウンロードするか、アプリで開いてください。",
   "This is the folder Freehand was opened in: it stays": "Freehand を開いたときのフォルダーのため、取り除けません",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "料金が増える場合があります。候補を生成するたびに、直近の会話のテキストがその会話のモデルに別のリクエストとして送信されます。その料金は会話の料金カウンターには含まれません。キャンセルしても、すでに課金"
-      + "されたトークンの料金は取り消せません。候補が自動で送信されることはありません。",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "提案のたびに、会話をもう一度そのモデルへ送信します。これは別のリクエストで、会話の費用表示には含まれません。Freehand "
+      + "は、プロンプトキャッシュで大部分をまかなえる見込みがあるときだけ送信し、まかなえなかった会話では提案を止めます。それでも多少の費用がかかることがあります。提案が自動で送信されることはありません。",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "このモデルは接続のデフォルト設定を継承します。出力欄が空の場合は、ランタイムのデフォルト値が使われます。",
   "This month": "今月",
@@ -1367,6 +1374,8 @@ export default {
   "Use an uppercase key variable, such as CUSTOM_API_KEY.": "キーの変数名には CUSTOM_API_KEY のように大文字を使用してください。",
   "Use folder name": "フォルダー名を使用",
   "Use for new conversations": "新しい会話で使用",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "自分のネットワーク外のホストには HTTPS を使用してください。HTTP では API キーが暗号化されずに送信されます。",
   "Use worktree": "ワークツリーを使用",
   "Use your ChatGPT plan": "ChatGPT のプランを利用",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1450,6 +1459,9 @@ export default {
     "手動で設定した上限は維持されます。以下でモデルごとに上限を設定することもできます。",
   "Your model. Your files. Room to get things done.": "自分のモデル、自分のファイル。作業に集中できる場所。",
   "Your resource's name, as it appears in its endpoint address.": "エンドポイントのアドレスに記載されているリソース名。",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "シェルの起動に時間がかかりすぎたため、Freehand はそこで設定された API キーを読み取れませんでした。設定でキーを保存するか、シェルの起動ファイルから時間のかかるコマンドを削除してください。",
   "Your skills": "マイスキル",
   "Zoom in": "拡大",
   "Zoom level": "ズーム倍率",
@@ -1711,4 +1723,10 @@ export default {
   "Remove worktree?": "ワークツリーを削除しますか？",
   "Remove skill?": "スキルを削除しますか？",
   "restored": "復元しました",
+  "Ask a side question": "補足の質問をする",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "会話を中断せずに、その内容について質問できます。モデルはすでに見た内容をもとに回答します。",
+  "Temporary: not saved, and cleared when the page reloads": "一時的な会話です。保存されず、ページを再読み込みすると消えます",
+  "ask a side question without interrupting the model": "モデルを中断せずに補足の質問をする",
+  "Add files and more": "ファイルなどを追加",
 };

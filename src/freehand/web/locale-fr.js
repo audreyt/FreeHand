@@ -1,12 +1,11 @@
 export default {
-  "Full context and terminal suggestions": "Contexte complet et suggestions dans le terminal",
-  "Use the full model context, including tool results and images, in the terminal and web.":
-    "Utiliser tout le contexte du modèle, résultats des outils et images compris, dans le terminal et "
-      + "sur le Web.",
-  ["Each suggestion sends the full context, including tool results and images, to the current model. "
-    + "This may cost more even with prompt caching. No tools run."]:
-    "Chaque suggestion envoie tout le contexte, résultats des outils et images compris, au modèle "
-      + "actuel. Même avec la mise en cache, le coût peut augmenter. Aucun outil ne sera exécuté.",
+  "This connection does not support side questions.": "Cette connexion ne prend pas en charge les questions annexes.",
+  "Stopped after 2 minutes. The answer may be incomplete.":
+    "Arrêt après 2 minutes. La réponse est peut-être incomplète.",
+  "The answer was cut off before it finished.": "La réponse a été coupée avant la fin.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Le modèle a essayé d’utiliser un outil au lieu de répondre. Essayez de reformuler la question.",
+  "No answer was returned.": "Aucune réponse n’a été renvoyée.",
   "Side question": "Question en aparté",
   "Side questions take text only.": "Les questions en aparté acceptent uniquement du texte.",
   "ask about the current context (separate request, tools disabled)":
@@ -953,6 +952,10 @@ export default {
   "Nothing to go back to yet": "Aucun état antérieur pour le moment",
   "Nothing to revert": "Aucune modification à annuler",
   "Nothing used on this plan in this period.": "Aucune utilisation de ce forfait sur cette période.",
+  ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+    + "Git panel, then commit again."]:
+    "Aucun commit n’a été créé : il reste des conflits non résolus dans $1. Résolvez-les, indexez les "
+      + "fichiers dans le panneau Git, puis recommencez le commit.",
   "Notifications": "Notifications",
   ["Notifications are blocked for this page: allow them in the browser's settings for this site, "
       + "then choose Notify again."]:
@@ -1047,6 +1050,8 @@ export default {
   "Pinned": "Épinglées",
   "Pinned to the top": "Épinglé en haut",
   "Pinned to the top of the list": "Épinglé en haut de la liste",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP n’est pas chiffré : d’autres personnes sur le réseau pourraient lire votre clé API et vos messages.",
   "Plan limits": "Limites du forfait",
   "Pop stash": "Appliquer et retirer le stash",
   "Press keys…": "Appuyez sur les touches…",
@@ -1193,6 +1198,9 @@ export default {
   "Reviewed ones leave this list; All still has them.":
     "Les éléments examinés disparaissent de cette liste, mais restent visibles dans « Tout ».",
   "Rewind": "Revenir en arrière",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "Retour effectué, mais aucun contexte enregistré n’a été trouvé : le modèle peut encore se "
+      + "souvenir d’une partie de ce qui a suivi ce message.",
   "Rewound": "Retour en arrière effectué",
   "Room between lines of lists and messages": "Interligne des listes et des messages",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1402,6 +1410,8 @@ export default {
   "The conversation starts in a new folder on branch $1, from $2":
     "La conversation démarre dans un nouveau dossier sur la branche $1, à partir de $2",
   "The conversation will go back to before this message.": "La conversation reviendra à son état d’avant ce message.",
+  "The current branch changed. Review the branch and try again.":
+    "La branche actuelle a changé. Vérifiez la branche, puis réessayez.",
   "The diff is long; only its beginning is shown.": "Le diff est long ; seul le début est affiché.",
   "The editor that Open in editor uses": "Éditeur utilisé par la commande « Ouvrir dans l’éditeur »",
   "The file checkpoint is still being saved. Only the conversation will be undone.":
@@ -1474,13 +1484,13 @@ export default {
       + "ouvrez-le avec une application.",
   "This is the folder Freehand was opened in: it stays":
     "C’est le dossier dans lequel Freehand a été ouvert : il est conservé",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Cette option peut augmenter vos coûts. Pour chaque suggestion, le texte récent de la conversation "
-      + "est envoyé au modèle de la conversation concernée dans une requête distincte, non comptabilisée "
-      + "dans son compteur de coûts. Une annulation ne rembourse pas les tokens déjà facturés. Les "
-      + "suggestions ne sont jamais envoyées automatiquement.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Chaque suggestion envoie la conversation une fois de plus à son modèle, dans une requête distincte "
+      + "qui n’est pas comptée dans son coût affiché. Freehand ne l’envoie que si le cache de prompts doit "
+      + "en couvrir l’essentiel, et s’arrête dans une conversation où ce n’est pas le cas. Cela peut tout de "
+      + "même entraîner un léger coût. Les suggestions ne s’envoient jamais d’elles-mêmes.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Ce modèle hérite des paramètres par défaut de la connexion. Si le champ de sortie est vide, la "
       + "valeur par défaut de l’environnement d’exécution s’applique.",
@@ -1566,6 +1576,9 @@ export default {
     "Utilisez un nom de variable en majuscules pour la clé, par exemple CUSTOM_API_KEY.",
   "Use folder name": "Utiliser le nom du dossier",
   "Use for new conversations": "Utiliser pour les nouvelles conversations",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "Utilisez HTTPS pour un hôte situé hors de votre propre réseau : HTTP enverrait la clé API sans "
+      + "chiffrement.",
   "Use worktree": "Utiliser un worktree",
   "Use your ChatGPT plan": "Utiliser votre forfait ChatGPT",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1655,6 +1668,11 @@ export default {
   "Your model. Your files. Room to get things done.": "Votre modèle. Vos fichiers. De l’espace pour avancer.",
   "Your resource's name, as it appears in its endpoint address.":
     "Le nom de votre ressource, tel qu’il apparaît dans l’adresse de son point de terminaison.",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "Votre shell a mis trop de temps à démarrer ; Freehand n’a donc pas pu lire les clés API qui y sont "
+      + "définies. Enregistrez la clé dans les réglages ou retirez les commandes lentes des fichiers de "
+      + "démarrage de votre shell.",
   "Your skills": "Vos compétences",
   "Zoom in": "Zoom avant",
   "Zoom level": "Niveau de zoom",
@@ -1953,4 +1971,12 @@ export default {
   "Remove worktree?": "Supprimer l’arbre de travail ?",
   "Remove skill?": "Supprimer la compétence ?",
   "restored": "Restauration effectuée",
+  "Ask a side question": "Poser une question annexe",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Posez une question sur cette conversation sans l’interrompre. Le modèle répond à partir de ce qu’il "
+      + "a déjà vu.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Temporaire : non enregistré, et effacé au rechargement de la page",
+  "ask a side question without interrupting the model": "poser une question annexe sans interrompre le modèle",
+  "Add files and more": "Ajouter des fichiers et plus",
 };

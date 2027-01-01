@@ -57,7 +57,7 @@ own `config.json`.
 | `model` | a model name | `gpt-6.1-sol`, or `claude-opus-5-5` with `anthropic` | written by `/model`; `--model` overrides it |
 | `reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max`, `persistent` | `high` | `/effort`, `--effort` |
 | `service_tier` | a tier name or `null` | none | `openai-responses` only: explicit processing tier; unset omits it |
-| `api_base` | a URL | the provider's own | final API URL (no redirects); OpenAI URLs include `/v1` |
+| `api_base` | a URL | the provider's own | final API URL (no redirects); OpenAI URLs include `/v1`; Settings accepts `http://` only for this computer and your local network |
 | `api_key_env` | a variable name | the provider's own, at its own address | which key signs requests (see below) |
 | `auth` | `auto`, `chatgpt`, `api_key`, `none` | `auto` | `auto` uses the ChatGPT sign-in when there is one, else the key |
 | `request_extra` | an object | none | `openai-chat` only: extra fields for every request |
@@ -296,22 +296,26 @@ To turn off [structured questions](usage.md#questions-from-the-model), disable
 in `~/.freehand/config.json`. This applies to all interactive sessions, including the terminal. The default is `true`.
 When disabled, the model can still ask a question in a normal reply, which ends the turn.
 
-### Optional next-question suggestions (web and desktop)
+### Optional next-message suggestions
 
-Next question is off by default. Use `/suggestions` in the terminal to choose a setting for all conversations.
+**Settings → General → Next question**, or `/suggestions` in the terminal, is off by default and applies to all
+conversations, in the terminal, web and desktop. The setting is `"next_question": true` in `~/.freehand/config.json`.
 Headless runs never ask for a suggestion.
 
-- **Off**: no additional requests.
-- **Web only**: enable **Settings → General → Next question** (`"next_question": true`). The web and desktop
-  composer use only the last few user and assistant messages. Existing settings keep this scope.
-- **Terminal and web**: additionally enable **Full context and terminal suggestions**
-  (`"next_question_context": true`). This sends the same model its current context, including retained tool
-  results, instructions and images. As with `/btw`, it preserves prompt prefixes, cache keys and tool definitions
-  where possible, but disables tool use. Turning off Next question also clears this additional permission.
+After a successful reply, an idle conversation with an empty input may ask its own model for one short suggestion. The
+request is the conversation's last one with its reply and an instruction after it: same model, tools and settings, so
+that the provider can read it from its prompt cache. Nobody asked for this request, so Freehand does not send it when it
+would be billed in full. Before sending, all of these must hold:
 
-After a successful reply, an idle, empty input may trigger one separate inference. A cache hit is not guaranteed.
-This may incur extra charges or subscription usage **not included** in the conversation's token/cost counter.
-Cancelling cannot refund tokens already processed by the service. No draft is sent to predict its completion.
+- The provider reported that its cache held most of the last request. A service that reports no cache use gets none.
+- That request started less than four minutes ago. Anthropic keeps an entry for five.
+- The new request begins exactly as that one did, compared item by item with the record of what was sent. Switching
+  the model, changing the effort or editing the context therefore skips the suggestion.
+
+No provider can promise a hit. If the answer shows that the cache was missed, or two requests in a row give no usable
+answer, suggestions end in that conversation until its model or settings change. A suggestion can still add some cost
+or subscription usage, which is **not included** in the conversation's token and cost counter. Cancelling cannot refund
+tokens the service has already processed. Your draft is never sent.
 
 A suggestion appears in grey, not in the draft or transcript. Only **Tab** or **Right** accepts it into the
 editor; clicking only focuses the editor. **Enter does not accept or send a grey suggestion**. Type, attach a file,

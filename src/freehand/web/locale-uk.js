@@ -1,12 +1,10 @@
 export default {
-  "Full context and terminal suggestions": "Повний контекст і підказки в терміналі",
-  "Use the full model context, including tool results and images, in the terminal and web.":
-    "Використовувати весь контекст моделі, включно з результатами інструментів і зображеннями, у "
-      + "терміналі й браузері.",
-  ["Each suggestion sends the full context, including tool results and images, to the current model. "
-    + "This may cost more even with prompt caching. No tools run."]:
-    "Для кожної підказки поточній моделі надсилається весь контекст, включно з результатами інструментів "
-      + "і зображеннями. Навіть із кешуванням витрати можуть зрости. Інструменти не запускаються.",
+  "This connection does not support side questions.": "Це підключення не підтримує побічних запитань.",
+  "Stopped after 2 minutes. The answer may be incomplete.": "Зупинено через 2 хвилини. Відповідь може бути неповною.",
+  "The answer was cut off before it finished.": "Відповідь обірвалася до завершення.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Замість відповіді модель спробувала скористатися інструментом. Спробуйте перефразувати запитання.",
+  "No answer was returned.": "Відповідь не отримано.",
   "Side question": "Побіжне запитання",
   "Side questions take text only.": "Побіжне запитання може містити лише текст.",
   "ask about the current context (separate request, tools disabled)":
@@ -928,6 +926,10 @@ export default {
   "Nothing to go back to yet": "Поки немає до чого повернутися",
   "Nothing to revert": "Немає змін для скасування",
   "Nothing used on this plan in this period.": "За цей період на цьому тарифному плані нічого не використано.",
+  ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+    + "Git panel, then commit again."]:
+    "Коміт не створено: є нерозв’язані конфлікти в $1. Розв’яжіть їх, додайте файли до індексу на панелі "
+      + "Git і створіть коміт знову.",
   "Notifications": "Сповіщення",
   ["Notifications are blocked for this page: allow them in the browser's settings for this site, "
       + "then choose Notify again."]:
@@ -1019,6 +1021,8 @@ export default {
   "Pinned": "Закріплені",
   "Pinned to the top": "Закріплено вгорі",
   "Pinned to the top of the list": "Закріплено вгорі списку",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP не шифрується: інші люди в мережі можуть прочитати ваш ключ API і повідомлення.",
   "Plan limits": "Ліміти тарифного плану",
   "Pop stash": "Застосувати зміни й прибрати зі сховку",
   "Press keys…": "Натисніть клавіші…",
@@ -1167,6 +1171,9 @@ export default {
   "Reviewed ones leave this list; All still has them.":
     "Переглянуті елементи зникають із цього списку, але залишаються в розділі «Усі».",
   "Rewind": "Повернутися назад",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "Повернуто назад, але збережений контекст не знайдено, тому модель може пам’ятати частину "
+      + "того, що було після цього повідомлення.",
   "Rewound": "Повернуто до попереднього стану",
   "Room between lines of lists and messages": "Міжрядковий інтервал у списках і повідомленнях",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1368,6 +1375,8 @@ export default {
   "The conversation starts in a new folder on branch $1, from $2":
     "Розмова почнеться в новій папці на гілці $1, створеній від $2",
   "The conversation will go back to before this message.": "Розмова повернеться до стану перед цим повідомленням.",
+  "The current branch changed. Review the branch and try again.":
+    "Поточна гілка змінилася. Перевірте гілку й спробуйте ще раз.",
   "The diff is long; only its beginning is shown.": "Обсяг змін великий, тому показано лише початок порівняння.",
   "The editor that Open in editor uses": "Редактор для команди «Відкрити в редакторі»",
   "The file checkpoint is still being saved. Only the conversation will be undone.":
@@ -1434,12 +1443,13 @@ export default {
     "Це двійковий файл або текст у кодуванні, відмінному від UTF-8. Завантажте файл або відкрийте "
       + "його в застосунку.",
   "This is the folder Freehand was opened in: it stays": "У цій папці відкрито Freehand, тому вона залишиться",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Це може збільшити ваші витрати. Для кожної пропозиції останній фрагмент розмови надсилається її "
-      + "моделі окремим запитом, який не враховується в лічильнику витрат розмови. Скасування не скасовує "
-      + "вже нарахованої плати за токени. Пропозиції ніколи не надсилаються автоматично.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Для кожної підказки розмова ще раз надсилається її моделі окремим запитом, який не входить до "
+      + "лічильника витрат. Freehand надсилає його, лише якщо кеш запитів має покрити більшу частину, і "
+      + "припиняє підказки в розмові, де цього не сталося. Невеликі витрати все ж можливі. Підказки ніколи "
+      + "не надсилаються самі.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Ця модель успадковує типові налаштування підключення. Якщо поле виводу порожнє, "
       + "використовується типове значення середовища виконання.",
@@ -1523,6 +1533,8 @@ export default {
     "Використовуйте для ключа змінну з назвою у верхньому регістрі, наприклад CUSTOM_API_KEY.",
   "Use folder name": "Використати назву папки",
   "Use for new conversations": "Використовувати для нових розмов",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "Використовуйте HTTPS для вузла поза вашою мережею: через HTTP ключ API було б надіслано без шифрування.",
   "Use worktree": "Використовувати робоче дерево",
   "Use your ChatGPT plan": "Використати підписку ChatGPT",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1612,6 +1624,10 @@ export default {
   "Your model. Your files. Room to get things done.": "Ваша модель. Ваші файли. Простір для роботи.",
   "Your resource's name, as it appears in its endpoint address.":
     "Назва вашого ресурсу в тому вигляді, як її зазначено в адресі кінцевої точки.",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "Ваша оболонка запускалася надто довго, тому Freehand не зміг прочитати задані в ній ключі API. "
+      + "Збережіть ключ у налаштуваннях або приберіть повільні команди з файлів запуску оболонки.",
   "Your skills": "Ваші навички",
   "Zoom in": "Збільшити масштаб",
   "Zoom level": "Масштаб",
@@ -1901,4 +1917,11 @@ export default {
   "Remove worktree?": "Видалити робоче дерево?",
   "Remove skill?": "Видалити навичку?",
   "restored": "Відновлено",
+  "Ask a side question": "Поставити побічне запитання",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Запитайте про цю розмову, не перериваючи її. Модель відповідає на основі того, що вже бачила.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Тимчасово: не зберігається і зникає після перезавантаження сторінки",
+  "ask a side question without interrupting the model": "поставити побічне запитання, не перериваючи модель",
+  "Add files and more": "Додати файли та інше",
 };

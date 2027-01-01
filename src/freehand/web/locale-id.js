@@ -1,11 +1,11 @@
 export default {
-  "Full context and terminal suggestions": "Konteks lengkap dan saran di terminal",
-  "Use the full model context, including tool results and images, in the terminal and web.":
-    "Gunakan seluruh konteks model, termasuk hasil alat dan gambar, di terminal dan web.",
-  ["Each suggestion sends the full context, including tool results and images, to the current model. "
-    + "This may cost more even with prompt caching. No tools run."]:
-    "Setiap saran mengirim seluruh konteks, termasuk hasil alat dan gambar, ke model saat ini. Biaya "
-      + "dapat bertambah meski perintah disimpan di cache. Tidak ada alat yang dijalankan.",
+  "This connection does not support side questions.": "Koneksi ini tidak mendukung pertanyaan sampingan.",
+  "Stopped after 2 minutes. The answer may be incomplete.":
+    "Dihentikan setelah 2 menit. Jawaban mungkin tidak lengkap.",
+  "The answer was cut off before it finished.": "Jawaban terpotong sebelum selesai.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Model mencoba menggunakan alat, bukan menjawab. Coba ubah kalimat pertanyaannya.",
+  "No answer was returned.": "Tidak ada jawaban yang diterima.",
   "Side question": "Pertanyaan sampingan",
   "Side questions take text only.": "Pertanyaan sampingan hanya menerima teks.",
   "ask about the current context (separate request, tools disabled)":
@@ -921,6 +921,10 @@ export default {
   "Nothing to go back to yet": "Belum ada tujuan untuk kembali",
   "Nothing to revert": "Tidak ada perubahan yang bisa dibatalkan",
   "Nothing used on this plan in this period.": "Tidak ada penggunaan paket ini dalam periode ini.",
+  ["Nothing was committed: there are unresolved conflicts in $1. Resolve them, stage the files in the "
+    + "Git panel, then commit again."]:
+    "Tidak ada yang di-commit: masih ada konflik yang belum diselesaikan di $1. Selesaikan konflik, "
+      + "stage file tersebut di panel Git, lalu commit lagi.",
   "Notifications": "Notifikasi",
   ["Notifications are blocked for this page: allow them in the browser's settings for this site, "
       + "then choose Notify again."]:
@@ -1012,6 +1016,8 @@ export default {
   "Pinned": "Disematkan",
   "Pinned to the top": "Disematkan di atas",
   "Pinned to the top of the list": "Disematkan di bagian atas daftar",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP tidak terenkripsi: orang lain di jaringan dapat membaca kunci API dan pesan Anda.",
   "Plan limits": "Batas paket",
   "Pop stash": "Pop stash",
   "Press keys…": "Tekan tombol…",
@@ -1156,6 +1162,9 @@ export default {
   "Reviewed ones leave this list; All still has them.":
     "Yang sudah ditinjau tidak lagi muncul di daftar ini, tetapi tetap tersedia di Semua.",
   "Rewind": "Putar mundur",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "Sudah diputar mundur, tetapi konteks tersimpan tidak ditemukan, jadi model mungkin masih "
+      + "mengingat sebagian isi setelah pesan ini.",
   "Rewound": "Diputar mundur",
   "Room between lines of lists and messages": "Jarak antarbaris dalam daftar dan pesan",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1359,6 +1368,8 @@ export default {
   "The conversation starts in a new folder on branch $1, from $2":
     "Percakapan dimulai di folder baru pada branch $1 yang dibuat dari $2",
   "The conversation will go back to before this message.": "Percakapan akan dikembalikan ke keadaan sebelum pesan ini.",
+  "The current branch changed. Review the branch and try again.":
+    "Branch saat ini telah berubah. Periksa branch, lalu coba lagi.",
   "The diff is long; only its beginning is shown.": "Diff terlalu panjang. Hanya bagian awalnya yang ditampilkan.",
   "The editor that Open in editor uses": "Editor yang digunakan oleh opsi Buka di editor",
   "The file checkpoint is still being saved. Only the conversation will be undone.":
@@ -1427,13 +1438,13 @@ export default {
     "Berkas ini berupa berkas biner atau bukan teks UTF-8. Unduh atau buka dengan aplikasi.",
   "This is the folder Freehand was opened in: it stays":
     "Freehand dibuka di folder ini, jadi folder ini tidak dapat dikeluarkan",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Biaya Anda mungkin bertambah. Untuk setiap saran, teks percakapan terbaru dikirim ke model "
-      + "percakapan tersebut dalam permintaan terpisah yang tidak masuk dalam hitungan biaya percakapan. "
-      + "Biaya token yang sudah ditagihkan tetap berlaku meski Anda membatalkan permintaan. Saran tidak "
-      + "pernah dikirim secara otomatis.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Setiap saran mengirim percakapan sekali lagi ke modelnya, dalam permintaan terpisah yang tidak "
+      + "termasuk dalam penghitung biaya. Freehand hanya mengirimnya jika cache prompt diperkirakan mencakup "
+      + "sebagian besar isinya, dan berhenti di percakapan yang gagal melakukannya. Tetap mungkin ada "
+      + "sedikit biaya. Saran tidak pernah terkirim sendiri.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Model ini mewarisi pengaturan bawaan koneksi. Jika kolom output kosong, pengaturan bawaan "
       + "runtime akan digunakan.",
@@ -1520,6 +1531,8 @@ export default {
     "Gunakan nama variabel kunci dengan huruf kapital, seperti CUSTOM_API_KEY.",
   "Use folder name": "Gunakan nama folder",
   "Use for new conversations": "Gunakan untuk percakapan baru",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "Gunakan HTTPS untuk host di luar jaringan Anda sendiri: HTTP akan mengirim kunci API tanpa enkripsi.",
   "Use worktree": "Gunakan worktree",
   "Use your ChatGPT plan": "Gunakan paket ChatGPT Anda",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1610,6 +1623,10 @@ export default {
   "Your model. Your files. Room to get things done.": "Model Anda. Berkas Anda. Ruang untuk menuntaskan pekerjaan.",
   "Your resource's name, as it appears in its endpoint address.":
     "Nama sumber daya Anda, sesuai yang tertera di alamat endpoint-nya.",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "Shell Anda terlalu lama dimulai, sehingga Freehand tidak dapat membaca kunci API yang diatur di "
+      + "sana. Simpan kunci di Pengaturan, atau hapus perintah yang lambat dari file startup shell Anda.",
   "Your skills": "Keterampilan Anda",
   "Zoom in": "Perbesar",
   "Zoom level": "Tingkat perbesaran",
@@ -1902,4 +1919,11 @@ export default {
   "Remove worktree?": "Hapus pohon kerja?",
   "Remove skill?": "Hapus keterampilan?",
   "restored": "Dipulihkan",
+  "Ask a side question": "Ajukan pertanyaan sampingan",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Tanyakan tentang percakapan ini tanpa menyelanya. Model menjawab dari apa yang sudah dilihatnya.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Sementara: tidak disimpan, dan dihapus saat halaman dimuat ulang",
+  "ask a side question without interrupting the model": "ajukan pertanyaan sampingan tanpa menyela model",
+  "Add files and more": "Tambahkan file dan lainnya",
 };
