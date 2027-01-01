@@ -1,15 +1,19 @@
 # not Bend: decode official Vibe ACP events and invoke the generated correlation and grant gates.
-"""Mistral Vibe 3.2.9: permission references the preceding tool_call by ID, not by arguments."""
+"""Stock Vibe and opt-in client-only sessions. Bind the permission dialect before the first prompt."""
 from __future__ import annotations
 
 import asyncio
 
-from freehand import acp_binding, acp_bridge as acp
+from freehand import acp_binding, acp_bridge as acp, acp_vibe as policy
 from freehand.runtime import vibe
+
+CLIENT_ONLY = "dev.freehand/client-only-v1"
 
 
 class Tools(acp.FreehandMCPServer):
     scoped = True
+    version = None
+    direct = False
 
     def begin_turn(self, session_id):
         super().begin_turn(session_id)
@@ -39,23 +43,85 @@ class Tools(acp.FreehandMCPServer):
     def grant(self, params):
         call = params.get('toolCall')
         cid = call.get('toolCallId') if isinstance(call, dict) else None
-        if not self._session or not isinstance(cid, str):
+        if not self._session or not self.version or not isinstance(cid, str):
             return None
         event = self.events.get(cid)
         name, args = event or ('', {})
         tool = name.removeprefix('mcp_freehand.')
         bound = params.get('sessionId') == self._session
         host = name == 'mcp_freehand.' + tool and tool in self.tool_specs
-        if not acp_binding.correlate(bound, bool(event), host, set(call) == {'toolCallId'}):
+        if bound and event:
+            # Even a conflicting request consumes the observation. Do not let a second one repair it.
+            self.events[cid] = None
+        meta = call.get('_meta')
+        full = (set(call) == {'toolCallId', '_meta', 'kind', 'title', 'rawInput'}
+                and call.get('kind') == 'other' and isinstance(call.get('title'), str))
+        route = isinstance(meta, dict) and meta.get('effect_kind') == 'tool' and meta.get('tool_name') == name
+        try:
+            same = acp._canonical(call.get('rawInput')) == acp._canonical(args)
+        except ValueError:
             return None
-        self.events[cid] = None
+        exact = policy.details(self.version == '3.2.9', set(call) == {'toolCallId'}, full, route, same)
+        if not acp_binding.correlate(bound, bool(event), host, exact):
+            return None
+        options = params.get('options')
+        if not isinstance(options, list) or not all(isinstance(o, dict) for o in options):
+            return None
+        # Vibe acts on optionId, not the displayed kind. The shared gate checks uniqueness.
+        choices = [(o.get('kind'), o.get('optionId')) for o in options]
+        once = ('allow_once', 'allow_once') in choices
+        temporary = all(k == v and k in ('allow_once', 'reject_once') for k, v in choices)
+        if not policy.options(self.direct, once, temporary):
+            return None
         return super().grant({**params, 'tool': tool, 'arguments': args})
+
+
+def _field(obj, key):
+    return obj.get(key) if isinstance(obj, dict) else None
 
 
 class Client(acp.ACPClient):
     label = 'Mistral Vibe'
-    # Vibe 3.2.9 can ask the model to retry at 60 s while Freehand is still running the command.
-    handoff_budget = 50.0
+
+    async def open_session(self, params, request, mcp):
+        direct = vibe.client_only()
+        hello = await self.initialize({'_meta': {CLIENT_ONLY: True}} if direct else {})
+        version = _field(_field(hello, 'agentInfo'), 'version')
+        caps = _field(_field(hello, 'agentCapabilities'), 'sessionCapabilities')
+        echoed = _field(_field(caps, '_meta'), CLIENT_ONLY) is True
+        protocol = _field(hello, 'protocolVersion')
+        if type(protocol) is not int or protocol != 1 or not policy.negotiate(
+                direct, echoed, version == '3.2.9', version == '3.2.10'):
+            raise acp.Problem('Incompatible Vibe ACP version or client-only capability. '
+                              'Check FREEHAND_VIBE_BIN and VIBE_ACP_CLIENT_ONLY.', status=422)
+
+        prompt = request.get('prompt') or ''
+        limit = policy.limit(direct)
+        # Retire the old prompt before the program (stock) or direct MCP deadline, not the command.
+        self.handoff_budget = limit - 10
+        contract = None
+        if direct:
+            names = [spec['name'] for spec in request.get('tools') or []]
+            valid_prompt = isinstance(prompt, str) and bool(prompt.strip())
+            if not policy.catalogue(valid_prompt, names == ['bash'], names == ['bash', 'request_user_input']):
+                raise acp.Problem('Client-only Vibe requires a Freehand prompt and tool list.', status=422)
+            contract = {'server': 'freehand', 'tools': names, 'toolTimeoutSec': limit}
+            params['_meta'] = {CLIENT_ONLY: {**contract, 'systemPrompt': prompt}}
+        elif request.get('operation') != 'models':
+            self.prefix = ('Use only Freehand MCP tools. In run_typescript use async function main() { '
+                           'return await tools.mcp_freehand.<name>(args); } Never use native tools. '
+                           'Available Freehand names: ' + ', '.join(sorted(self.allowed_tools)) + '.\n' + prompt)
+
+        sess = await self.request('session/new', params, timeout=45.0)
+        meta = _field(sess, '_meta')
+        present = isinstance(meta, dict) and CLIENT_ONLY in meta
+        received = _field(meta, CLIENT_ONLY)
+        exact = (isinstance(received, dict) and type(received.get('toolTimeoutSec')) is int
+                 and received == contract)
+        if not policy.receipt(direct, present, exact):
+            raise acp.Problem('Vibe client-only receipt missing or different; no turn sent.', status=422)
+        mcp.version, mcp.direct = version, direct
+        return sess
 
     def error(self, err):
         message = str(err.get('message') or '').lower()
@@ -64,11 +130,6 @@ class Client(acp.ACPClient):
             return status, 'Sign in to Mistral Vibe with `vibe-acp --setup`, then retry.'
         status = 429 if 'quota' in message or 'rate limit' in message else 400
         return status, 'Mistral Vibe ACP rejected the request. Check the Vibe CLI and selected model.'
-
-    def prepare(self, params, prompt, tools):
-        self.prefix = ('Use only Freehand MCP tools. In run_typescript use async function main() { return await tools.mcp_freehand.<name>(args); } '
-                       'Never use native tools. Available Freehand names: ' + ', '.join(sorted(self.allowed_tools))
-                       + '.\n' + prompt)
 
     def models(self, sess):
         rows = acp._controls(sess).get('model', {}).get('options', [])
@@ -91,7 +152,8 @@ class Client(acp.ACPClient):
             choices = [row['value'] for row in option.get('options', [])]
             action = acp.turn.plan(True, bool(value) and value in choices, option.get('currentValue') == value)
             if action == 2:
-                raise acp.Problem(f'Unsupported Vibe {key}; check `freehand models --provider mistral-vibe`.', status=422)
+                message = f'Unsupported Vibe {key}; check `freehand models --provider mistral-vibe`.'
+                raise acp.Problem(message, status=422)
             if value != option.get('currentValue'):
                 result = await self.request('session/set_config_option', {
                     'sessionId': self.session_id, 'configId': key, 'value': value,

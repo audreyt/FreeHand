@@ -1,4 +1,4 @@
-# not Bend: Freehand stdlib adapter to the official Vibe CLI and its model list.
+# not Bend: Freehand requires a stdlib-only Python launcher and model list for Vibe ACP.
 from __future__ import annotations
 
 import os
@@ -12,9 +12,16 @@ except ImportError:
     import copilot
 
 API_BASE = 'https://vibe.mistral.ai'
-INSTALL = 'Install mistral-vibe 3.2.9 and run `vibe-acp --setup`.'
+INSTALL = 'Install mistral-vibe 3.2.9 or 3.2.10 and run `vibe-acp --setup`.'
 CONFIG_ERROR = 'Mistral Vibe manages its own login. Do not pass an API key, gateway or request overrides.'
 _efforts: dict[str, list[str]] = {}
+
+
+def client_only() -> bool:
+    value = os.getenv("VIBE_ACP_CLIENT_ONLY", "0")
+    if value not in ("0", "1"):
+        raise copilot.CopilotError("VIBE_ACP_CLIENT_ONLY must be 0 or 1.", 422)
+    return value == "1"
 
 
 def find_cli() -> str | None:
@@ -54,7 +61,8 @@ class Bridge(copilot.Bridge):
     idle_seconds = 600
 
     def account_identity(self):
-        return None  # Vibe owns its own login, not the Copilot credential store.
+        # Never reuse a warm legacy process after the operator opts in. Vibe owns its login.
+        return find_cli(), client_only()
 
     def launch(self):
         cli = find_cli()
@@ -64,6 +72,8 @@ class Bridge(copilot.Bridge):
             'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USER', 'FREEHAND_HOME', 'VIBE_HOME',
             'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'DBUS_SESSION_BUS_ADDRESS', 'SSL_CERT_FILE', 'SYSTEMROOT',
         }}
+        if client_only():
+            env["VIBE_ACP_CLIENT_ONLY"] = "1"
         env.update(FREEHAND_VIBE_BIN=cli, VIBE_ENABLE_AUTO_APPROVE='false', VIBE_DEFAULT_APPROVAL_POLICY='ask',
                    VIBE_ENABLED_TOOLS='["freehand_*"]', VIBE_DISABLE_CLIENT_HOOKS='1',
                    VIBE_DISABLE_EXTERNAL_MONITORING='1', VIBE_SESSION_LOGGING__ENABLED='false',
@@ -74,7 +84,15 @@ class Bridge(copilot.Bridge):
 def models() -> list[str]:
     bridge = Bridge()
     try:
-        records = bridge.request('models', timeout=60)
+        # Discovery must exercise the same contract, but never sends a prompt or enables grants.
+        data = {}
+        if client_only():
+            try:
+                from . import agent
+            except ImportError:
+                import agent
+            data = {"prompt": "Model discovery only.", "tools": agent.TOOLS}
+        records = bridge.request("models", data, timeout=60)
         _efforts.update({r['slug']: r['efforts'] for r in records})
         return [r['slug'] for r in records]
     finally:

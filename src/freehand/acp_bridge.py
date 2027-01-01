@@ -576,6 +576,13 @@ class ACPClient(Client):
         self.edited = False
         self.expected: dict[str, str] = {}
 
+    async def initialize(self, capabilities: dict) -> dict:
+        return await self.request("initialize", {
+            "protocolVersion": 1,
+            "clientCapabilities": capabilities,
+            "clientInfo": {"name": "freehand", "version": "0.1.6"},
+        }, timeout=30.0)
+
     def observe(self, update: dict) -> None:
         if self.mcp is not None:
             self.mcp.observe(update)
@@ -839,11 +846,6 @@ async def run(request: dict, control: _Control | None, dialect) -> None:
             acp = client(cli, cwd, {spec["name"] for spec in tool_specs}, loop)
             try:
                 await acp.start()
-                await acp.request("initialize", {
-                    "protocolVersion": 1,
-                    "clientCapabilities": {},
-                    "clientInfo": {"name": "freehand", "version": "0.1.6"},
-                }, timeout=30.0)
                 mcp_servers = (
                     [{
                         "type": "http",
@@ -853,10 +855,7 @@ async def run(request: dict, control: _Control | None, dialect) -> None:
                     }]
                     if tool_specs else []
                 )
-                session_params: dict = {"cwd": cwd, "mcpServers": mcp_servers}
-                if request.get("operation") != "models":
-                    acp.prepare(session_params, str(request.get("prompt") or ""), tool_specs)
-                sess = await acp.request("session/new", session_params, timeout=45.0)
+                sess = await acp.open_session({"cwd": cwd, "mcpServers": mcp_servers}, request, mcp)
                 acp.session_id = sess.get("sessionId")
                 if not acp.session_id:
                     raise Problem("ACP server did not return a sessionId.", status=502)
