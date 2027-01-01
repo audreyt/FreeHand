@@ -9,4 +9,12 @@
  {"name":"repeat","find":"issued && unused","replace":"issued","expect":{"law":"same_scope_replay"}},
  {"name":"legacy","find":"      unused\n","replace":"      False{}\n","expect":{"law":"legacy_scope"}},
  {"name":"timeout","find":"edited || timed_out","replace":"edited","expect":{"law":"cancel_timeout"}},
- {"name":"lose_edit","find":"edited || timed_out","replace":"timed_out","expect":{"law":"ordinary_boundary"}}]}
+ {"name":"lose_edit","find":"edited || timed_out","replace":"timed_out","expect":{"law":"ordinary_boundary"}},
+ {"name":"always_reopen","find":"same_prefix && (same_revision && (attached && pending))",
+  "replace":"False{}","expect":{"law":"warm_result"}},
+ {"name":"defer_edit","find":"same_prefix && (same_revision && (attached && pending))",
+  "replace":"attached && pending","expect":{"law":"edited_prefix"}},
+ {"name":"prefix_only","find":"same_revision && (attached && pending)",
+  "replace":"attached && pending","expect":{"law":"appended_edit"}},
+ {"name":"miss_deadline","find":"attached && pending","replace":"pending","expect":{"law":"retired_prompt"}},
+ {"name":"late_result","find":"attached && pending","replace":"attached","expect":{"law":"terminal_delivery"}}]}

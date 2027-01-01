@@ -1,3 +1,4 @@
+# not Bend: Freehand stdlib provider adapters pass transcript metadata to the generated ACP gate.
 """Model providers: how the transcript is sent to an API and how the reply is added back to it.
 
 Each provider keeps the transcript in its own API's native format, so what the model edits in transcript.json is what
@@ -1900,7 +1901,8 @@ class MistralVibe(Chat):
         if self.bridge is None:
             self.bridge = vibe.Bridge()
         body = {"model": cfg["model"], "prompt": agent.prompt, "items": imagefiles.outgoing(agent, self.name),
-                "tools": agent.tools, "effort": cfg.get("reasoning_effort")}
+                "tools": agent.tools, "effort": cfg.get("reasoning_effort"),
+                "transcript_edits": agent.meta["transcript_edits"]}
         if cfg.get("max_output_tokens"):
             body["max_output_tokens"] = cfg["max_output_tokens"]
         agent.sending(body, "items")

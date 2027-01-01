@@ -51,10 +51,22 @@ def _f2(p0, p1):
     return _check(v0, 'Bool')
 
 
+def _f3(p0, p1, p2, p3):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    _check(p2, 'Bool')
+    _check(p3, 'Bool')
+    v0 = p2 and p3
+    v1 = p1 and v0
+    v2 = p0 and v1
+    return _check(v2, 'Bool')
+
+
 FUNCTIONS = {
     "correlate": _f0,
     "fresh": _f1,
     "rebuild": _f2,
+    "reuse": _f3,
 }
 for _name, _function in FUNCTIONS.items():
     if (_name.isascii() and _name.isidentifier() and not _name.startswith('_')

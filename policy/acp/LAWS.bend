@@ -35,3 +35,20 @@ law cancel_timeout:
 law ordinary_boundary:
   for edited: Bool
   {K.rebuild(edited, False{}) == edited : Bool}
+
+law warm_result:
+  {K.reuse(True{}, True{}, True{}, True{}) == True{} : Bool}
+law edited_prefix:
+  for same_revision: Bool
+  for attached: Bool
+  for pending: Bool
+  {K.reuse(False{}, same_revision, attached, pending) == False{} : Bool}
+law appended_edit:
+  for attached: Bool
+  for pending: Bool
+  {K.reuse(True{}, False{}, attached, pending) == False{} : Bool}
+law retired_prompt:
+  for pending: Bool
+  {K.reuse(True{}, True{}, False{}, pending) == False{} : Bool}
+law terminal_delivery:
+  {K.reuse(True{}, True{}, True{}, False{}) == False{} : Bool}

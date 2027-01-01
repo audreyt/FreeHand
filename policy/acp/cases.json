@@ -262,5 +262,165 @@
       false
     ],
     "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      false,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      true,
+      false,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      false,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "reuse",
+    "args": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "expected": false
   }
 ]

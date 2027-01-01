@@ -66,7 +66,8 @@ class Bridge(copilot.Bridge):
         }}
         env.update(FREEHAND_VIBE_BIN=cli, VIBE_ENABLE_AUTO_APPROVE='false', VIBE_DEFAULT_APPROVAL_POLICY='ask',
                    VIBE_ENABLED_TOOLS='["freehand_*"]', VIBE_DISABLE_CLIENT_HOOKS='1',
-                   VIBE_DISABLE_EXTERNAL_MONITORING='1', VIBE_SESSION_LOGGING__ENABLED='false')
+                   VIBE_DISABLE_EXTERNAL_MONITORING='1', VIBE_SESSION_LOGGING__ENABLED='false',
+                   VIBE_SESSION_LOGGING__GENERATE_TITLES='false')
         return sys.executable, env
 
 

@@ -9,7 +9,7 @@ import pytest
 
 from acp_cases import STOPS, check_turn
 from freehand import acp_binding, acp_bridge, cli, connections, session, ui, vibe_bridge
-from freehand.runtime import providers, vibe
+from freehand.runtime import agent, providers, vibe
 
 
 ARGS = {'command': 'printf TEST', 'background': True}
@@ -33,7 +33,7 @@ def tools():
 
 def test_generated_binding():
     rows = json.loads((Path(__file__).parents[1] / 'policy/acp/cases.json').read_text())
-    assert len({(r['fn'], tuple(r['args'])) for r in rows}) == 28
+    assert len({(r['fn'], tuple(r['args'])) for r in rows}) == 44
     turn = json.loads((Path(__file__).parents[1] / 'policy/acp/turn/cases.json').read_text())
     assert len(turn) == 23
     for case in turn:
@@ -154,6 +154,7 @@ def test_vibe_connection(monkeypatch):
     monkeypatch.setenv('MISTRAL_API_KEY', 'not-a-key')
     monkeypatch.setenv('FREEHAND_VIBE_BIN', sys.executable)
     assert 'MISTRAL_API_KEY' not in vibe.Bridge().launch()[1]
+    assert vibe.Bridge().launch()[1]['VIBE_SESSION_LOGGING__GENERATE_TITLES'] == 'false'
     items = [{'role': 'user', 'content': 'hello'}]
     for name in ('openai-chat', 'anthropic', 'openai-responses'):
         assert providers.convert(providers.convert(items, cfg['provider'], name), name, cfg['provider']) == items
@@ -207,3 +208,152 @@ def test_vibe_turn(tmp_path, monkeypatch, reason):
         await check_turn(acp_bridge, client, vibe_bridge.Tools(loop, []), reason, monkeypatch)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('scenario', ['warm', 'edit', 'append', 'expired', 'late', 'interrupt'])
+def test_vibe_tool_handoff(monkeypatch, scenario):
+    """Drive run(), including the replacement session, not just the suffix helper."""
+    prompts, results, deliveries, interrupts = [], [], [], []
+    original = {'role': 'user', 'content': 'ORIGINAL'}
+    edit = {'role': 'user', 'content': 'AMENDED'}
+    note = {'role': 'user', 'content': '[harness] note'}
+    request = {'model': 'auto', 'items': [original], 'tools': [{'name': 'bash'}], 'transcript_edits': 0}
+
+    async def run():
+        control = acp_bridge._Control()
+        cancelled = asyncio.Event()
+
+        class LocalTools(vibe_bridge.Tools):
+            def start(self):
+                pass  # Exercise the same grants and futures without binding an HTTP port.
+
+        class Peer(vibe_bridge.Client):
+            async def start(self):
+                pass
+
+            async def request(self, *args, **kwargs):
+                return {'sessionId': 's', 'configOptions': [
+                    {'id': 'mode', 'currentValue': 'ask'},
+                    {'id': 'model', 'currentValue': 'local', 'options': [{'value': 'local'}]},
+                ]}
+
+            def start_request(self, method, params):
+                assert method == 'session/prompt'
+                prompts.append((self, params['prompt']))
+                self.reply = self.loop.create_future()
+                if len(prompts) == 1:
+                    self.dispatch('c')
+                else:
+                    self.finish()
+                return 1, self.reply
+
+            def dispatch(self, cid):
+                self.observe({**EVENT, 'toolCallId': cid})
+                assert self.mcp.grant({**PERM, 'toolCall': {'toolCallId': cid}}) == 'once'
+                delivery = self.mcp.enqueue(3, 'bash', ARGS, self.mcp.new_scope())
+                deliveries.append(delivery)
+                delivery.add_done_callback(self.delivered)
+
+            def delivered(self, delivery):
+                if not self.reply.done() and not cancelled.is_set():
+                    self.finish()
+
+            def finish(self):
+                self.updates.put_nowait({'sessionUpdate': 'agent_message_chunk', 'content': {'text': 'answer'}})
+                self.reply.set_result({'result': {'stopReason': 'end_turn'}})
+
+            def cancel(self):
+                if cancelled.is_set():
+                    return
+                cancelled.set()
+                assert self.mcp is None and not deliveries[0].done()
+                if scenario == 'interrupt':
+                    self.loop.call_soon(control.interrupted.set)
+                self.loop.call_soon(self.reply.set_result, {'result': {'stopReason': 'cancelled'}})
+
+        def emit(**event):
+            if 'result' in event:
+                results.append(event['result']['output'])
+            if 'interrupted' in event:
+                interrupts.append(event)
+
+        async def follow():
+            if len(results) != 1:
+                return None
+            items = [original]
+            revision = 0
+            if scenario in ('edit', 'interrupt'):
+                items = [edit]  # No edit counter change: the prefix check alone should suffice.
+            elif scenario == 'append':
+                items.append(edit)
+                revision = 1
+            elif scenario == 'expired':
+                await asyncio.wait_for(cancelled.wait(), 1)  # Freehand is still executing the command.
+            elif scenario == 'late':
+                peer = prompts[0][0]
+                peer.observe({**EVENT, 'sessionUpdate': 'tool_call_update', 'status': 'failed'})
+                peer.dispatch('retry')  # Already queued before the bridge receives the first result.
+            result = {'role': 'tool', 'tool_call_id': 'c', 'content': 'ONE_RESULT'}
+            return {**request, 'items': [*items, results[0], result, note], 'transcript_edits': revision}
+
+        monkeypatch.setattr(acp_bridge, 'emit', emit)
+        monkeypatch.setattr(acp_bridge, 'read', follow)
+        if scenario == 'expired':
+            monkeypatch.setattr(Peer, 'handoff_budget', 0)
+        await asyncio.wait_for(acp_bridge.run(request, control, (lambda: 'local', '', Peer, LocalTools)), 3)
+
+    asyncio.run(run())
+    assert results[0]['tool_calls'][0]['id'] == 'c'
+    assert all(f.done() for f in deliveries)
+    if scenario == 'interrupt':
+        assert interrupts == [{'interrupted': True}] and len(prompts) == len(results) == 1
+        return
+    assert not interrupts and results[1:] == [{'role': 'assistant', 'content': 'answer'}]
+    if scenario == 'warm':
+        assert len(prompts) == 1
+        assert deliveries[0].result() == [{'type': 'text', 'text': 'ONE_RESULT'},
+                                          {'type': 'text', 'text': note['content']}]
+    else:
+        assert all('ONE_RESULT' not in str(f.result()) for f in deliveries)
+        assert len(prompts) == 2 and prompts[0][0] is not prompts[1][0]
+        replay = ''.join(block['text'] for block in prompts[1][1])
+        assert replay.count('AMENDED') == int(scenario in ('edit', 'append'))
+        assert replay.count('ORIGINAL') == int(scenario != 'edit')
+        assert replay.count('ONE_RESULT') == replay.count('tool_call_id') == replay.count('[harness] note') == 1
+
+
+def test_provider_carries_revision_to_generated_gate(tmp_path, monkeypatch):
+    requests = []
+
+    class Capture:
+        def request(self, operation, body, **kwargs):
+            requests.append(body)
+            return {}
+
+    runner = agent.Agent(tmp_path)
+    runner.cfg = {'provider': 'mistral-vibe', 'model': 'auto'}
+    runner.provider = providers.get('mistral-vibe')
+    runner.provider.bridge = Capture()
+    runner.items = [{'role': 'user', 'content': 'first'}]
+    runner.provider.send(runner, None, 'call')
+    out = {'role': 'assistant', 'content': 'reply'}
+    added = {'role': 'user', 'content': 'added'}
+    runner.items = [*runner.items, out, added]
+    runner.meta['transcript_edits'] += 1
+    runner.provider.send(runner, None, 'call')
+    before, after = requests
+    assert acp_bridge.suffix(before, out, after) == []
+    assert acp_bridge.interrupted_suffix(before, after) == []
+    monkeypatch.setattr(acp_binding, 'reuse', lambda *args: True)
+    assert acp_bridge.suffix(before, out, after) == [added]
+    assert acp_bridge.interrupted_suffix(before, after) == [added]
+
+
+def test_replay_preserves_tool_image_and_id():
+    blocks = acp_bridge.prompt_blocks([{'role': 'tool', 'tool_call_id': 'call-1', 'content': [
+        {'type': 'text', 'text': 'caption'}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,YWJj'}}
+    ]}])
+    image, = [b for b in blocks if b['type'] == 'image']
+    assert image == {'type': 'image', 'data': 'YWJj', 'mimeType': 'image/png'}
+    text = ''.join(b['text'] for b in blocks if b['type'] == 'text')
+    assert 'call-1' in text and 'caption' in text and 'YWJj' not in text

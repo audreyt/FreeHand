@@ -24,6 +24,8 @@ class Tools(acp.FreehandMCPServer):
         kind = event.get('sessionUpdate')
         if not self._session or not isinstance(cid, str) or not cid or kind not in ('tool_call', 'tool_call_update'):
             return
+        if kind == 'tool_call_update' and event.get('status') in ('completed', 'failed', 'cancelled'):
+            self.terminal.add(cid)
         # A duplicate start, an update before dispatch or a terminal event invalidates the ID.
         if cid in self.events or kind != 'tool_call' or event.get('status') not in ('pending', 'in_progress'):
             self.events[cid] = None
@@ -52,6 +54,8 @@ class Tools(acp.FreehandMCPServer):
 
 class Client(acp.ACPClient):
     label = 'Mistral Vibe'
+    # Vibe 3.2.9 can ask the model to retry at 60 s while Freehand is still running the command.
+    handoff_budget = 50.0
 
     def error(self, err):
         message = str(err.get('message') or '').lower()

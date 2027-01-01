@@ -15,3 +15,8 @@ def fresh(scoped: Bool, issued: Bool, unused: Bool) -> Bool:
 
 def rebuild(edited: Bool, timed_out: Bool) -> Bool:
   edited || timed_out
+
+# Only a live prompt with the same history may consume a result in place.
+# An append-only edit may preserve the entire prefix but not its revision.
+def reuse(same_prefix: Bool, same_revision: Bool, attached: Bool, pending: Bool) -> Bool:
+  same_prefix && (same_revision && (attached && pending))

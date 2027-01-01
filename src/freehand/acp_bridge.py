@@ -131,9 +131,14 @@ def prompt_blocks(items: list[dict]) -> list[dict]:
             else:
                 add_text(json.dumps(item, ensure_ascii=False) + "\n")
             continue
-        if item.get("role") != "user":
-            raise Problem("Only user messages can contain images.")
-        if len(items) > 1:
+        role = item.get("role")
+        if role == "tool":
+            # A cold replay needs the association that the live MCP response carried implicitly.
+            metadata = {key: value for key, value in item.items() if key != "content"}
+            add_text(json.dumps(metadata, ensure_ascii=False) + "\n")
+        elif role != "user":
+            raise Problem("Only user and tool messages can contain images.")
+        elif len(items) > 1:
             add_text("user:\n")
         for part in content:
             if part.get("type") == "text":
@@ -141,27 +146,30 @@ def prompt_blocks(items: list[dict]) -> list[dict]:
             else:
                 media_type, encoded = _image_part(part)
                 parts.append({"type": "image", "data": encoded, "mimeType": media_type})
+        if role == "tool":
+            add_text("\n")
     return parts or [{"type": "text", "text": ""}]
 
 
-def suffix(request: dict, output: dict, following: dict | None) -> list[dict]:
+def _extra(request: dict, following: dict | None, history: list[dict], *,
+           attached: bool = True, pending: bool = True) -> list[dict]:
     keys = ("operation", "model", "tools", "prompt", "effort", "max_output_tokens")
     if not following or any(request.get(k) != following.get(k) for k in keys):
         return []
-    history = request["items"] + [output]
-    return following["items"][len(history):] if following["items"][:len(history)] == history else []
+    items = following["items"]
+    same_revision = request.get("transcript_edits", 0) == following.get("transcript_edits", 0)
+    if not acp_binding.reuse(items[:len(history)] == history, same_revision, attached, pending):
+        return []
+    return items[len(history):]
+
+
+def suffix(request: dict, output: dict, following: dict | None) -> list[dict]:
+    return _extra(request, following, request["items"] + [output])
 
 
 def interrupted_suffix(previous: dict, following: dict | None) -> list[dict]:
     """Items to send on the same live ACP session after an interrupted model call."""
-    keys = ("operation", "model", "tools", "prompt", "effort", "max_output_tokens")
-    if not following or any(previous.get(k) != following.get(k) for k in keys):
-        return []
-    base = previous["items"]
-    items = following["items"]
-    if items[:len(base)] != base:
-        return []
-    extra = items[len(base):]
+    extra = _extra(previous, following, previous["items"])
     if extra and extra[0].get("role") == "assistant" and not extra[0].get("tool_calls"):
         extra = extra[1:]
     if not extra or any(row.get("role") != "user" for row in extra):
@@ -192,21 +200,11 @@ def _tool_blocks(rows: list[dict]) -> list[dict] | None:
     return blocks or [{"type": "text", "text": ""}]
 
 
-def continuation_parts(request: dict, output: dict, following: dict | None):
+def continuation_parts(request: dict, output: dict, following: dict | None, *,
+                       attached: bool = True, pending: bool = True):
     """Split a matching mid-turn follow-up into (mcp_content_blocks, human_user_messages)."""
-    keys = ("operation", "model", "tools", "prompt", "effort", "max_output_tokens")
-    if not following or any(request.get(k) != following.get(k) for k in keys):
-        return None
-    base = request["items"]
-    items = following["items"]
-    if items[:len(base)] == base:
-        after = items[len(base):]
-    else:
-        # A tool edited the earlier transcript. Its own call/result pair still belongs to this prompt.
-        matches = [i for i, row in enumerate(items) if row == output]
-        if len(matches) != 1:
-            return None
-        after = items[matches[0]:]
+    # A surviving call/result pair does not make a rewritten prefix safe to reuse.
+    after = _extra(request, following, request["items"], attached=attached, pending=pending)
     out_idx = next((i for i, row in enumerate(after) if row == output), None)
     if out_idx is None:
         return None
@@ -322,6 +320,7 @@ class FreehandMCPServer:
         self._session = None
         self._grants: dict[str, tuple[str, str]] = {}
         self._calls: set[str] = set()
+        self.terminal: set[str] = set()
         self._deliveries: set = set()
         self._scopes: set[str] = set()
 
@@ -333,6 +332,7 @@ class FreehandMCPServer:
                 return scope
 
     def begin_turn(self, session_id: str) -> None:
+        self.terminal.clear()
         with self._lock:
             self._session = session_id
 
@@ -567,6 +567,7 @@ class FreehandMCPServer:
 
 class ACPClient(Client):
     prefix = ""
+    handoff_budget: float | None = None
 
     def __init__(self, cli: str, cwd: str, allowed_tools: set[str], loop: asyncio.AbstractEventLoop):
         super().__init__(cli, cwd, loop)
@@ -624,6 +625,9 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             acp.prefix = ""
         acp.mcp = mcp
         mcp.begin_turn(acp.session_id)
+        # Some agents budget the whole tool program, not each individual MCP call.
+        # A prompt is the earliest observable start; parallel deliveries share its deadline.
+        deadline = acp.loop.time() + acp.handoff_budget if acp.handoff_budget is not None else None
         pid, pfut = acp.start_request("session/prompt", {"sessionId": acp.session_id, "prompt": blocks})
         if acp.proc and acp.proc.stdin:
             await acp.proc.stdin.drain()
@@ -680,6 +684,14 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
             while not acp.updates.empty():
                 handle_update(acp.updates.get_nowait())
 
+        def retire_prompt() -> None:
+            # Stop permissions and the old prompt *before* releasing its HTTP waiters.
+            # Freehand still owns the running command and will send its real result via read().
+            if acp.mcp is not None:
+                acp.mcp = None
+                mcp.finish_turn(False)
+                acp.cancel()
+
         while active_prompts and "cancelled" not in stops:
             if control and control.interrupted.is_set():
                 break
@@ -704,7 +716,7 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
 
             if tool_task in done and not tool_task.cancelled():
                 call_id, tname, targs, cfut = tool_task.result()
-                if cfut.done() or any(f.done() for f in active_prompts):
+                if cfut.done() or call_id in mcp.terminal or any(f.done() for f in active_prompts):
                     raise Problem("ACP stopped before tool handoff.", status=422)
                 drain_updates()
                 close_thinking()
@@ -715,27 +727,29 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
                 emit(result=response)
                 if control is not None:
                     control.in_handoff = True
+                guard = acp.loop.call_at(deadline, retire_prompt) if deadline is not None else None
                 try:
                     following = await read()
                 finally:
+                    if guard is not None:
+                        guard.cancel()
                     if control is not None:
                         control.in_handoff = False
                 if control and control.interrupted.is_set():
                     if not cfut.done():
                         cfut.set_result("[interrupted by the user]")
                     break
-                parts = continuation_parts(request, output, following)
+                parts = continuation_parts(request, output, following, attached=acp.mcp is mcp,
+                                           pending=call_id not in mcp.terminal)
                 if parts is None:
-                    if not cfut.done():
-                        cfut.set_result("[cancelled]")
-                    acp.cancel()
+                    retire_prompt()
                     try:
-                        await asyncio.wait_for(asyncio.gather(*active_prompts.keys(), return_exceptions=True), timeout=4.0)
+                        await asyncio.wait_for(asyncio.gather(*active_prompts, return_exceptions=True), timeout=4.0)
                     except asyncio.TimeoutError:
-                        pass
+                        await acp.close()
+                    # run() starts a fresh process with the full snapshot, including the
+                    # completed tool pair. Do not return the result to both prompts.
                     return following, None
-                if following["items"][:len(request["items"])] != request["items"]:
-                    acp.edited = True
                 tool_blocks, user_msgs = parts
                 if user_msgs:
                     steer_blocks = prompt_blocks(user_msgs)
