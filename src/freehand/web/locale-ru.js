@@ -1,4 +1,11 @@
 export default {
+  "Full context and terminal suggestions": "Полный контекст и подсказки в терминале",
+  "Use the full model context, including tool results and images, in the terminal and web.":
+    "Использовать весь контекст модели, включая результаты инструментов и изображения, в терминале и браузере.",
+  ["Each suggestion sends the full context, including tool results and images, to the current model. "
+    + "This may cost more even with prompt caching. No tools run."]:
+    "Для каждой подсказки текущей модели передаётся весь контекст, включая результаты инструментов и "
+      + "изображения. Расходы могут вырасти даже при кешировании. Инструменты не запускаются.",
   "Side question": "Попутный вопрос",
   "Side questions take text only.": "Попутный вопрос может содержать только текст.",
   "ask about the current context (separate request, tools disabled)":

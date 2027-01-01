@@ -298,15 +298,20 @@ When disabled, the model can still ask a question in a normal reply, which ends 
 
 ### Optional next-question suggestions (web and desktop)
 
-**Settings → General → Next question** is off by default. Enabling it asks you to confirm the potential cost
-for all conversations. The setting is `"next_question": true` in `~/.freehand/config.json`. It has no effect on
-headless or terminal agent runs.
+Next question is off by default. Use `/suggestions` in the terminal to choose a setting for all conversations.
+Headless runs never ask for a suggestion.
 
-After a successful reply, an open conversation with an empty composer may request one short suggestion from its
-own model, using only bounded, recent user/assistant text. This is a separate inference request, not free UI
-completion: it cannot be assumed to reuse the main conversation's prompt cache. It uses the same service and
-sign-in as the conversation, and may incur extra charges or subscription usage. Its usage is **not included** in
-the conversation's token/cost counter. Cancelling cannot refund tokens already processed by the service.
+- **Off**: no additional requests.
+- **Web only**: enable **Settings → General → Next question** (`"next_question": true`). The web and desktop
+  composer use only the last few user and assistant messages. Existing settings keep this scope.
+- **Terminal and web**: additionally enable **Full context and terminal suggestions**
+  (`"next_question_context": true`). This sends the same model its current context, including retained tool
+  results, instructions and images. As with `/btw`, it preserves prompt prefixes, cache keys and tool definitions
+  where possible, but disables tool use. Turning off Next question also clears this additional permission.
+
+After a successful reply, an idle, empty input may trigger one separate inference. A cache hit is not guaranteed.
+This may incur extra charges or subscription usage **not included** in the conversation's token/cost counter.
+Cancelling cannot refund tokens already processed by the service. No draft is sent to predict its completion.
 
 A suggestion appears in grey, not in the draft or transcript. Only **Tab** or **Right** accepts it into the
 editor; clicking only focuses the editor. **Enter does not accept or send a grey suggestion**. Type, attach a file,
@@ -318,7 +323,7 @@ explicitly dismisses it for this turn.
 
 Each completed turn permits at most one attempt. The service caches the result (including empty, failed and
 cancelled attempts) so reloads, reconnects and multiple tabs do not start another request for that turn. Background
-requests have no tools or hooks, do not edit the main context, do not retry, and are cancelled after 15 seconds.
+requests never run tools or hooks, do not edit the main context, do not retry, and are cancelled after 15 seconds.
 A model may return nothing when no natural follow-up is implied; suggestions are never a promise of a next task.
 
 ### Optional context compaction

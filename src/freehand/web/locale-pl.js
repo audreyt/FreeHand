@@ -1,4 +1,11 @@
 export default {
+  "Full context and terminal suggestions": "Pełny kontekst i sugestie w terminalu",
+  "Use the full model context, including tool results and images, in the terminal and web.":
+    "Używaj całego kontekstu modelu, w tym wyników narzędzi i obrazów, w terminalu i w przeglądarce.",
+  ["Each suggestion sends the full context, including tool results and images, to the current model. "
+    + "This may cost more even with prompt caching. No tools run."]:
+    "Każda sugestia wysyła pełny kontekst, w tym wyniki narzędzi i obrazy, do bieżącego modelu. Koszt "
+      + "może wzrosnąć nawet przy użyciu pamięci podręcznej. Narzędzia nie są uruchamiane.",
   "Side question": "Pytanie poboczne",
   "Side questions take text only.": "Pytania poboczne mogą zawierać tylko tekst.",
   "ask about the current context (separate request, tools disabled)":

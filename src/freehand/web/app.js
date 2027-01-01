@@ -7538,6 +7538,15 @@ async function openSettings(tab = null, adding = null) {
           restart: "Restart the local service to use next-question suggestions. Reloading the window only refreshes "
             + "the interface.",
         });
+        if (v.next_question === true && data.global_conversation_settings && "next_question_context" in v) {
+          const scope = "Use the full model context, including tool results and images, in the terminal and web.";
+          communicationSetting("next_question_context", "prediction", {
+            title: "Full context and terminal suggestions", question: "Full context and terminal suggestions",
+            detail: scope, enable: "Enable suggestions",
+            warning: "Each suggestion sends the full context, including tool results and images, to the current model. "
+              + "This may cost more even with prompt caching. No tools run.",
+          });
+        }
         const editors = el("select");
         for (const [value, name] of [["code", "VS Code"], ["cursor", "Cursor"], ["windsurf", "Windsurf"],
           ["zed", "Zed"]]) {

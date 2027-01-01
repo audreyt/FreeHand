@@ -192,7 +192,8 @@ def load_settings() -> dict[str, Any]:
         return {}
 
 
-CONVERSATION_DEFAULTS = {"progress_updates": True, "request_user_input": True, "next_question": False}
+CONVERSATION_DEFAULTS = {"progress_updates": True, "request_user_input": True, "next_question": False,
+                         "next_question_context": False}
 
 
 def apply_conversation_settings(agent: Agent) -> bool:
@@ -380,6 +381,8 @@ def save_setting(key: str, value: Any) -> None:
     with _settings_lock():
         data = read_settings()
         data[key] = value
+        if key == "next_question" and value is False:
+            data.pop("next_question_context", None)  # turning it back on starts with the narrow consent again
         sync_connection(data)
         write_settings(data)
 

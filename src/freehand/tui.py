@@ -1113,7 +1113,14 @@ class InputArea:
     def shell_mode(self) -> bool:
         return self.buffer.text.startswith("!")
 
+    def _suggestion(self) -> str:
+        if self.buffer.text or self.host.busy or self.finding or self.question or self.help:
+            return ""
+        return getattr(self.host, "suggestion", "")
+
     def _text_changed(self) -> None:
+        if self.buffer.text and getattr(self.host, "suggestion_turn", None) and not self.host.suggestion:
+            self.host.dismiss_suggestion()  # editing cancels a pending request, but hides a finished hint
         self.typed_at = time.monotonic() if self.buffer.text else 0.0    # a sent or emptied draft is not typing
         self.menu_closed = False
         self.help = False
@@ -1603,6 +1610,13 @@ class InputArea:
             else:
                 self._submit()
 
+        hint = typing & ~menu & Condition(lambda: bool(self._suggestion()))
+
+        @kb.add("tab", filter=hint)
+        @kb.add("right", filter=hint)
+        def _(event: Any) -> None:
+            self.buffer.insert_text(self._suggestion())
+
         @kb.add("tab", filter=menu & typing)
         def _(event: Any) -> None:
             self._accept_menu()
@@ -1675,6 +1689,9 @@ class InputArea:
                 self.help = False
             elif self.host.busy:
                 self.host.interrupt()
+            elif self._suggestion() or (not self.buffer.text and getattr(self.host, "suggestion_turn", None)):
+                self.host.dismiss_suggestion()
+                self.last_esc = 0.0
             elif time.time() - self.last_esc < 1.0:      # Esc Esc: clear the input, or rewind
                 self.last_esc = 0.0
                 if self.buffer.text:
@@ -1836,6 +1853,8 @@ class InputArea:
             return [("", "  ")]
 
         def placeholder() -> Fragments:
+            if hint := self._suggestion():
+                return [("class:placeholder", hint), ("class:dim", "  Tab ↹")]
             if self.host.busy:
                 return [("class:placeholder", "Write to the model; it reads this before its next step")]
             return [("class:placeholder", "Ask anything · / commands · @ files")]

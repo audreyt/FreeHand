@@ -119,7 +119,8 @@ add model tools, change messages, or introduce automatic agent workflows.
 - **Settings → General → Next question** optionally suggests your next message in grey after a reply. Off by
   default, with a cost warning: each suggestion is a separate model request. Only Tab or Right fills the editor,
   never sends. Clicking the hint only focuses the editor. Clearing the editor after accepting restores the same
-  suggestion, without another request.
+  suggestion, without another request. **Full context and terminal suggestions** is a separate opt-in that
+  includes tool results and images and enables suggestions in the terminal too.
   Escape explicitly dismisses it; attachments and IME composition also dismiss it. Switching sessions preserves
   already-generated suggestions: returning restores the cached result without another model request. Results are
   cached per completed turn, including failures and cancellations;

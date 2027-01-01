@@ -2,6 +2,12 @@
 (() => {
   // Canonical English keys and Simplified Chinese. Keep the other packs in sync with scripts/web_locales.py.
   const zh = {
+    "Full context and terminal suggestions": "完整上下文与终端建议",
+    "Use the full model context, including tool results and images, in the terminal and web.":
+      "终端和网页使用完整的模型上下文，包括工具结果和图片。",
+    ["Each suggestion sends the full context, including tool results and images, to the current model. "
+      + "This may cost more even with prompt caching. No tools run."]:
+      "每次生成建议都会把完整上下文（包括工具结果和图片）发给当前模型。即使使用提示缓存也可能增加费用。不会运行工具。",
     "Side question": "顺便问一下",
     "Side questions take text only.": "只能输入文字，不能添加附件。",
     "ask about the current context (separate request, tools disabled)": "根据当前上下文提问（单独请求，禁用工具）",

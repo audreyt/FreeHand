@@ -87,6 +87,10 @@
       "description": "Suggest a follow-up question in web and desktop with an extra model call.",
       "type": "boolean", "default": false
     },
+    "next_question_context": {
+      "description": "With next_question, use full context for suggestions in the terminal, web and desktop.",
+      "type": "boolean", "default": false
+    },
     "status_line": {
       "description": "User command whose first output line appears above the terminal footer.",
       "oneOf": [

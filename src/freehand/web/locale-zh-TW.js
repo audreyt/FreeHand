@@ -1,4 +1,10 @@
 export default {
+  "Full context and terminal suggestions": "完整上下文與終端機建議",
+  "Use the full model context, including tool results and images, in the terminal and web.":
+    "終端機和網頁版都會使用模型目前的完整上下文，包括工具結果和圖片。",
+  ["Each suggestion sends the full context, including tool results and images, to the current model. "
+    + "This may cost more even with prompt caching. No tools run."]:
+    "每次產生建議都會把完整上下文（包括工具結果和圖片）傳給目前的模型。即使使用提示快取，仍可能增加費用。不會執行工具。",
   "Side question": "順便問一下",
   "Side questions take text only.": "只接受文字，請先移除附件。",
   "ask about the current context (separate request, tools disabled)": "根據目前的上下文順便提問（另發請求，停用工具）",

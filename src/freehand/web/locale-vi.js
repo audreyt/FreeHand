@@ -1,4 +1,11 @@
 export default {
+  "Full context and terminal suggestions": "Toàn bộ ngữ cảnh và gợi ý trong thiết bị đầu cuối",
+  "Use the full model context, including tool results and images, in the terminal and web.":
+    "Dùng toàn bộ ngữ cảnh của mô hình, gồm kết quả công cụ và hình ảnh, trong thiết bị đầu cuối và trên web.",
+  ["Each suggestion sends the full context, including tool results and images, to the current model. "
+    + "This may cost more even with prompt caching. No tools run."]:
+    "Mỗi gợi ý gửi toàn bộ ngữ cảnh, gồm kết quả công cụ và hình ảnh, đến mô hình hiện tại. Chi phí có "
+      + "thể tăng ngay cả khi dùng bộ nhớ đệm. Không chạy công cụ.",
   "Side question": "Câu hỏi bên lề",
   "Side questions take text only.": "Câu hỏi bên lề chỉ nhận văn bản.",
   "ask about the current context (separate request, tools disabled)":

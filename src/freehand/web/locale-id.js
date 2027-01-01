@@ -1,4 +1,11 @@
 export default {
+  "Full context and terminal suggestions": "Konteks lengkap dan saran di terminal",
+  "Use the full model context, including tool results and images, in the terminal and web.":
+    "Gunakan seluruh konteks model, termasuk hasil alat dan gambar, di terminal dan web.",
+  ["Each suggestion sends the full context, including tool results and images, to the current model. "
+    + "This may cost more even with prompt caching. No tools run."]:
+    "Setiap saran mengirim seluruh konteks, termasuk hasil alat dan gambar, ke model saat ini. Biaya "
+      + "dapat bertambah meski perintah disimpan di cache. Tidak ada alat yang dijalankan.",
   "Side question": "Pertanyaan sampingan",
   "Side questions take text only.": "Pertanyaan sampingan hanya menerima teks.",
   "ask about the current context (separate request, tools disabled)":

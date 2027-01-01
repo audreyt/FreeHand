@@ -49,6 +49,22 @@ class Question:
         if agent:
             agent.cancel()
 
+    def prepare(self, agent: Agent, instruction: str) -> None:
+        """Copy the effective prefix onto a disposable transport, never onto the live agent."""
+        provider = self.cfg.get("provider") or providers.RESPONSES
+        agent.cfg.update(self.cfg)
+        agent.cfg.update(workdir=str(agent.h.parent), stream=True, stream_idle_timeout_ms=TIMEOUT * 1000,
+                         request_extra={"tool_choice": "none"})
+        if agent.cfg.get("reasoning_effort") == "persistent":  # no autonomous clock on a side question
+            agent.cfg["reasoning_effort"] = "low"
+        agent.provider = PROVIDERS[provider]()
+        agent.meta["session_id"] = self.session_id
+        request = agent._summary_request = SummaryRequest(agent)
+        request.prompt, request.tools, request.request_ends = self.prompt, self.tools, self.request_ends
+        request.items = imagefiles.outgoing(self, provider)
+        agent.provider.pair_calls(request.items, "[still pending in the main conversation]")
+        request.items.append(agent.provider.user([{"type": "input_text", "text": instruction + self.text}]))
+
     def answer(self, delta: Callable[[str], None] | None = None) -> str:
         provider = self.cfg.get("provider") or providers.RESPONSES
         if provider not in PROVIDERS:
@@ -65,19 +81,8 @@ class Question:
             with tempfile.TemporaryDirectory(prefix="freehand-btw-") as td:
                 agent = self.agent = Agent(Path(td) / "request")  # its sibling trace is temporary too
                 agent.log_to_stderr = False
-                agent.cfg.update(self.cfg)
-                agent.cfg.update(workdir=td, stream=True, stream_idle_timeout_ms=TIMEOUT * 1000,
-                                 request_extra={"tool_choice": "none"})
-                if agent.cfg.get("reasoning_effort") == "persistent":  # no autonomous clock on a side question
-                    agent.cfg["reasoning_effort"] = "low"
-                agent.provider = PROVIDERS[provider]()
-                agent.meta["session_id"] = self.session_id
+                self.prepare(agent, PROMPT)
                 agent.stream_listener = stream
-                request = agent._summary_request = SummaryRequest(agent)
-                request.prompt, request.tools, request.request_ends = self.prompt, self.tools, self.request_ends
-                request.items = imagefiles.outgoing(self, provider)
-                agent.provider.pair_calls(request.items, "[still pending in the main conversation]")
-                request.items.append(agent.provider.user([{"type": "input_text", "text": PROMPT + self.text}]))
                 if not self.stopped.is_set():
                     token, kind = agent.credentials()
                     agent._check_cancel()

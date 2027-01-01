@@ -1,4 +1,11 @@
 export default {
+  "Full context and terminal suggestions": "Tam bağlam ve terminal önerileri",
+  "Use the full model context, including tool results and images, in the terminal and web.":
+    "Terminalde ve web’de araç sonuçları ve görseller dahil tüm model bağlamını kullan.",
+  ["Each suggestion sends the full context, including tool results and images, to the current model. "
+    + "This may cost more even with prompt caching. No tools run."]:
+    "Her öneri, araç sonuçları ve görseller dahil tüm bağlamı geçerli modele gönderir. İstem önbelleği "
+      + "kullanılsa bile maliyet artabilir. Araç çalıştırılmaz.",
   "Side question": "Ek soru",
   "Side questions take text only.": "Ek sorular yalnızca metin içerebilir.",
   "ask about the current context (separate request, tools disabled)":

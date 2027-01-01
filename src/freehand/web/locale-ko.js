@@ -1,4 +1,10 @@
 export default {
+  "Full context and terminal suggestions": "전체 컨텍스트 및 터미널 제안",
+  "Use the full model context, including tool results and images, in the terminal and web.":
+    "터미널과 웹에서 도구 결과와 이미지를 포함한 모델의 전체 컨텍스트를 사용합니다.",
+  ["Each suggestion sends the full context, including tool results and images, to the current model. "
+    + "This may cost more even with prompt caching. No tools run."]:
+    "제안할 때마다 도구 결과와 이미지를 포함한 전체 컨텍스트를 현재 모델에 보냅니다. 프롬프트 캐시를 사용해도 비용이 증가할 수 있습니다. 도구는 실행하지 않습니다.",
   "Side question": "별도 질문",
   "Side questions take text only.": "별도 질문에는 텍스트만 입력할 수 있습니다.",
   "ask about the current context (separate request, tools disabled)": "현재 맥락에 관해 질문하기(별도 요청, 도구 비활성화)",
