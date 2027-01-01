@@ -2409,11 +2409,16 @@ function showEvent(ev) {
           mark.append(icon("alert"));
           receipt.append(mark, withLinks(el("span", ev.summary ? "said" : "said builtin"), text));
         } else withLinks(receipt, text);
-        if (ev.status === "error" && Number.isSafeInteger(ev.turn)) {
-          const again = el("button", "again", "Try again");
+        const compact = ev.status === "context_full" && ev.retry_compaction === true;
+        if ((ev.status === "error" || compact) && Number.isSafeInteger(ev.turn)) {
+          const again = el("button", "again", compact ? "Retry compaction and continue" : "Try again");
           again.type = "button";
           again.title = "Continue from the last saved step";
           again.addEventListener("click", () => tryAgain(ev.turn, again));
+          if (compact) {
+            receipt.classList.add("compact-retry");
+            receipt.append(el("span", "hint", "Your messages are saved. Retrying may incur charges."));
+          }
           receipt.append(again);
         }
       }
@@ -7406,7 +7411,7 @@ function putBack(id, recovery) {
 
 const tryAgain = guard(async (turn, button) => {
   if (atWork(view.state)) { toast("this waits until the model is done"); return; }
-  const load = sessionLoad;
+  const load = sessionLoad, label = button.textContent;
   button.disabled = true;
   button.textContent = "Retrying…";
   try {
@@ -7414,7 +7419,7 @@ const tryAgain = guard(async (turn, button) => {
     if (load === sessionLoad) input.focus();
   } catch (error) {
     button.disabled = false;
-    button.textContent = "Try again";
+    button.textContent = label;
     throw error;
   }
 }, true);
