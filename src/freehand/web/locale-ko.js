@@ -1715,4 +1715,9 @@ export default {
   "Remove worktree?": "작업 트리를 삭제할까요?",
   "Remove skill?": "스킬을 삭제할까요?",
   "restored": "복원됨",
+  "Ask a side question": "곁가지 질문하기",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "대화를 중단하지 않고 이 대화에 대해 질문하세요. 모델은 이미 본 내용을 바탕으로 답합니다.",
+  "Temporary: not saved, and cleared when the page reloads": "임시 대화: 저장되지 않으며 페이지를 새로고침하면 지워집니다",
+  "ask a side question without interrupting the model": "모델을 중단하지 않고 곁가지 질문하기",
 };

@@ -1902,4 +1902,10 @@ export default {
   "Remove worktree?": "Hapus pohon kerja?",
   "Remove skill?": "Hapus keterampilan?",
   "restored": "Dipulihkan",
+  "Ask a side question": "Ajukan pertanyaan sampingan",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Tanyakan tentang percakapan ini tanpa menyelanya. Model menjawab dari apa yang sudah dilihatnya.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Sementara: tidak disimpan, dan dihapus saat halaman dimuat ulang",
+  "ask a side question without interrupting the model": "ajukan pertanyaan sampingan tanpa menyela model",
 };

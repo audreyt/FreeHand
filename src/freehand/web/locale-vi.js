@@ -1880,4 +1880,9 @@ export default {
   "Remove worktree?": "Xóa cây làm việc?",
   "Remove skill?": "Xóa kỹ năng?",
   "restored": "Đã khôi phục",
+  "Ask a side question": "Đặt câu hỏi bên lề",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Hỏi về cuộc trò chuyện này mà không làm gián đoạn. Mô hình trả lời dựa trên những gì đã thấy.",
+  "Temporary: not saved, and cleared when the page reloads": "Tạm thời: không được lưu và sẽ bị xóa khi tải lại trang",
+  "ask a side question without interrupting the model": "đặt câu hỏi bên lề mà không làm gián đoạn mô hình",
 };

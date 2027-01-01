@@ -1932,4 +1932,11 @@ export default {
   "Remove worktree?": "Worktree entfernen?",
   "Remove skill?": "Skill entfernen?",
   "restored": "Wiederhergestellt",
+  "Ask a side question": "Zwischenfrage stellen",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Fragen Sie etwas zu dieser Unterhaltung, ohne sie zu unterbrechen. Das Modell antwortet anhand "
+      + "dessen, was es bereits gesehen hat.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Temporär: wird nicht gespeichert und beim Neuladen der Seite gelöscht",
+  "ask a side question without interrupting the model": "eine Zwischenfrage stellen, ohne das Modell zu unterbrechen",
 };

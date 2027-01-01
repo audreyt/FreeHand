@@ -1913,4 +1913,9 @@ export default {
   "Remove worktree?": "¿Eliminar el árbol de trabajo?",
   "Remove skill?": "¿Eliminar la habilidad?",
   "restored": "Restaurado",
+  "Ask a side question": "Hacer una pregunta aparte",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Pregunta sobre esta conversación sin interrumpirla. El modelo responde a partir de lo que ya ha visto.",
+  "Temporary: not saved, and cleared when the page reloads": "Temporal: no se guarda y se borra al recargar la página",
+  "ask a side question without interrupting the model": "hacer una pregunta aparte sin interrumpir al modelo",
 };

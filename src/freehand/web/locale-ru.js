@@ -1894,4 +1894,10 @@ export default {
   "Remove worktree?": "Удалить рабочее дерево?",
   "Remove skill?": "Удалить навык?",
   "restored": "Восстановлено",
+  "Ask a side question": "Задать побочный вопрос",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Спросите об этом разговоре, не прерывая его. Модель отвечает на основе того, что уже видела.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Временно: не сохраняется и исчезает при перезагрузке страницы",
+  "ask a side question without interrupting the model": "задать побочный вопрос, не прерывая модель",
 };

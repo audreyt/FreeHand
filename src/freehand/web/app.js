@@ -5789,12 +5789,11 @@ async function send(mode = "steer") {
     if (view.images.length || view.files.length) { notice("Side questions take text only."); return; }
     const question = text.slice(4).trim();
     hidePopup();
-    if (!question) { setInput("/btw "); grow(); return; }
     backlog.at = -1;
     notice("");
     setInput("");
     grow();
-    return sideQuestion(question);
+    return openSide(question);
   }
   // Other surrounding space would list the message twice: the session keeps it trimmed.
   if (text) rememberSent(/^\s+\//.test(submitted) ? submitted.trimEnd() : text);
@@ -5991,53 +5990,121 @@ const runShell = async (text) => {
   }
 };
 
-async function sideQuestion(text) {
-  const path = at("btw"), id = crypto.randomUUID();
-  let pending = true;
-  const question = el("p", "raw", text), answer = el("div", "side-answer", "Asking…");
+// ---- side questions: a panel beside the conversation, which goes on meanwhile ------------------------------------
+// One thread per conversation, in this page only: nothing of it is saved or reaches the main transcript.
+const sideThreads = new Map();
+function sideThread() {
+  const sid = view.session;
+  if (sideThreads.has(sid)) return sideThreads.get(sid);
+  const list = el("div", "side-thread"), form = el("form", "side-ask"), field = el("textarea");
+  const send = el("button", "round");
+  const empty = el("p", "side-empty", "Ask about this conversation without interrupting it. The model answers "
+    + "from what it has already seen.");
+  const kept = el("p", "side-kept", "Temporary: not saved, and cleared when the page reloads");
+  field.rows = 1;
+  field.placeholder = "Ask a side question";
+  field.setAttribute("aria-label", "Ask a side question");
+  send.type = "submit";
+  list.append(empty);
+  form.append(field, send);
+  const thread = { path: `/api/sessions/${sid}/btw`, asked: [], list, form, field, kept, pending: null };
+  const draw = () => {
+    const label = thread.pending ? "Stop" : "Send";
+    send.title = label;
+    send.setAttribute("aria-label", label);
+    send.replaceChildren(icon(thread.pending ? "stop" : "send"));
+    send.disabled = !thread.pending && !field.value.trim();
+  };
+  const fit = () => {
+    field.style.height = "auto";
+    field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+    draw();
+  };
+  field.addEventListener("input", fit);
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || composing(event)) return;
+    event.preventDefault();
+    if (!thread.pending) form.requestSubmit();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (thread.pending) { thread.pending(); return; }
+    const text = field.value.trim();
+    if (!text) return;
+    field.value = "";
+    fit();
+    askSide(thread, text);
+  });
+  thread.draw = draw;
+  draw();
+  sideThreads.set(sid, thread);
+  return thread;
+}
+
+function openSide(text = "") {
+  if (!view.session) { notice("No conversation yet"); return; }
+  const thread = sideThread();
+  if (view.drawer !== "side" || !thread.list.isConnected) {
+    openDrawer("side", "Side question", [], [thread.list, thread.form, thread.kept]);
+  }
+  if (text && thread.pending) { thread.field.value = text; thread.draw(); } else if (text) askSide(thread, text);
+  thread.field.placeholder = freehandI18n.tr("Ask a side question");
+  thread.field.focus({ preventScroll: true });
+}
+
+async function askSide(thread, text) {
+  const id = crypto.randomUUID(), controller = new AbortController();
+  const earlier = thread.asked.filter((e) => e.answer).slice(-20);
+  const box = el("div", "side-exchange"), answer = el("div", "side-answer", "Asking…"), note = el("p", "side-note");
+  const tools = el("div", "side-answer-tools"), copyButton = el("button", "icon");
   answer.setAttribute("role", "status");
-  const note = el("p", "side-note");
-  const closed = openDialog((box, done) => {
-    const row = el("div", "row"), close = el("button", "btn", "Close");
-    close.onclick = () => done(null);
-    row.append(close);
-    box.append(el("h2", "", "Side question"), question, answer, note, row);
-  }, "side-question");
-  const controller = new AbortController();
+  copyButton.type = "button";
+  copyButton.title = "Copy";
+  copyButton.setAttribute("aria-label", "Copy");
+  copyButton.append(icon("copy"));
+  tools.append(copyButton);
+  tools.hidden = true;
+  thread.list.querySelector(".side-empty")?.remove();
+  box.append(el("p", "side-asked raw", text), answer, note, tools);
+  thread.list.append(box);
+  box.scrollIntoView({ block: "start" });
   let partial = "", frame = 0;
   const paint = () => {
     frame = 0;
-    if (!answer.isConnected) return;
     answer.classList.add("raw", "say");
     renderMarkdown(answer, partial);
   };
-  api(path, { id, text, stream: true }, controller.signal, delta => {
-    partial += delta;
-    if (!frame) frame = requestAnimationFrame(paint);
-  }).then(result => {
-    cancelAnimationFrame(frame);
-    partial = result.text;
-    if (partial) paint(); else answer.textContent = "";
-    note.textContent = result.note || "";
-  }, error => {
-    cancelAnimationFrame(frame);
-    if (partial) paint(); else answer.textContent = "";
-    note.textContent = error.message;
-  }).finally(() => { pending = false; });
-  await closed;
-  cancelAnimationFrame(frame);
-  question.remove();
-  answer.remove();
-  if (pending) {
+  thread.pending = () => {
     controller.abort();
-    api(path, { id, cancel: true }).catch(() => {});
+    api(thread.path, { id, cancel: true }).catch(() => {});
+  };
+  thread.draw();
+  let said = "";
+  try {
+    const result = await api(thread.path, { id, text, stream: true, earlier }, controller.signal, (delta) => {
+      partial += delta;
+      if (!frame) frame = requestAnimationFrame(paint);
+    });
+    partial = result.text;
+    said = result.note || "";
+  } catch (error) {
+    said = !controller.signal.aborted ? error.message
+      : partial ? "The answer was cut off before it finished." : "Stopped";
   }
+  cancelAnimationFrame(frame);
+  if (partial) paint(); else answer.replaceChildren();
+  note.textContent = said;
+  tools.hidden = !partial;
+  copyButton.onclick = () => copy(partial, "answer copied", copyButton);
+  thread.asked.push({ question: text, answer: partial });
+  thread.pending = null;
+  thread.draw();
 }
 
 // Commands handled in the page, not sent as messages in the conversation.
 const COMMANDS = [
   ["/new", "start a new session in this folder", () => clearSession()],
-  ["/btw", "ask about the current context (separate request, tools disabled)",
+  ["/btw", "ask a side question without interrupting the model",
     () => { setInput("/btw " + input.value); grow(); input.focus(); }],
   ["/model", "switch the model", () => pickModelAndEffort()],
   ["/effort", "reasoning effort", () => pickEffort($("model"))],

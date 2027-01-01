@@ -1,5 +1,6 @@
 """Side questions never enter the main agent loop."""
 import json
+import re
 import threading
 
 import pytest
@@ -9,7 +10,7 @@ import test_next_question as next_question
 import test_web_timeline as timeline
 from fake_providers import FakeAnthropic, FakeChat, text
 from fakes import FakeResponses, call, say
-from freehand import btw, session, ui
+from freehand import btw, session, tui, ui
 from freehand.runtime import providers
 from freehand.runtime.agent import Agent
 from repl_driver import Driver, wait_until
@@ -101,7 +102,16 @@ def test_busy_web_session_stays_unchanged(client, tmp_path):
         srv.close()
 
 
+def on_screen():
+    """The side question's own window, which never reaches the scrollback."""
+    screen = tui._questions[-1].renderer.last_rendered_screen if tui._questions else None
+    return "\n".join("".join(row[x].char for x in sorted(row)) for _, row in sorted(screen.data_buffer.items())) \
+        if screen else ""
+
+
 def test_terminal_btw_during_turn(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(tui, "copy_to_clipboard", lambda text, output: copied.append(text))
     release = threading.Event()
     drawn = threading.Event()
     original = ui.Md.__init__
@@ -126,6 +136,11 @@ def test_terminal_btw_during_turn(tmp_path, monkeypatch):
         drv.send("/btw Why?\r")
         wait_until(lambda: drv.app.asking == "Side question", timeout=8)
         assert drawn.wait(5)
+        wait_until(lambda: "c to copy" in on_screen(), timeout=5, what="the finished answer")
+        assert re.search(r"● .+…  \d+s", on_screen())                                 # the main turn, still at work
+        drv.send("c")
+        wait_until(lambda: "copied" in on_screen(), timeout=5)
+        assert copied == ["Side answer"]
         assert drv.app.busy and drv.app.turns_started == 1
         assert "Why?" not in drv.out and "Why?" not in str(drv.app.prompt.buffer.history.get_strings())
         drv.send("\x1b")
@@ -141,28 +156,46 @@ def test_terminal_btw_during_turn(tmp_path, monkeypatch):
         srv.close()
 
 
-def test_browser_side_dialog_during_turn(page):
+def fake_side(page, reply):
+    """An open conversation at work, whose side questions the page's own script answers."""
     page.eval("view.session = 'example'; setState({id:'example', model:'fake', project:null, busy:true}); "
-              "window.sideCalls = []; window.baseApi = api; api = async (path, body) => { "
+              "window.sideCalls = []; window.baseApi = api; api = async (path, body, signal, onDelta) => { "
               "if (!path.startsWith('/api/sessions/example/')) return baseApi(path, body); "
-              "sideCalls.push({path,body}); "
-              "return {text:'Side answer <b>literal</b>'}; }; $('input').focus()")
+              f"sideCalls.push({{path,body}}); {reply} }}; freehandLanguage('en'); $('input').focus()")
+
+
+def test_browser_side_panel_during_turn(page):
+    fake_side(page, "return {text:`Side answer ${sideCalls.length} <b>literal</b>`, note:''};")
     page.call("Input.insertText", {"text": "/btw Why?"})
     browser_ui.key(page, "Enter")
-    page.wait_for("$('dialog').open && $('dialog').textContent.includes('Side answer <b>literal</b>')")
-    assert page.eval("sideCalls.length === 1 && sideCalls[0].path === '/api/sessions/example/btw' "
-                     "&& sideCalls[0].body.text === 'Why?' && !$('input').value")
-    browser_ui.key(page, "Escape")
-    page.wait_for("!$('dialog').open")
-    assert page.eval("view.state.busy && sideCalls.length === 1 && !$('log').textContent.includes('Side answer') "
+    page.wait_for("view.drawer === 'side' && $('drawer').textContent.includes('Side answer 1 <b>literal</b>')")
+    assert page.eval("!$('dialog').open && !$('input').value && sideCalls[0].path === '/api/sessions/example/btw' "
+                     "&& sideCalls[0].body.text === 'Why?' && !sideCalls[0].body.earlier.length")
+    # a follow-up is asked in the panel, and what was asked there before goes along
+    page.wait_for("document.activeElement === document.querySelector('.side-ask textarea')")
+    page.call("Input.insertText", {"text": "And then?"})
+    browser_ui.key(page, "Enter")
+    page.wait_for("$('drawer').textContent.includes('Side answer 2')")
+    assert page.eval("sideCalls[1].body.earlier") == [{"question": "Why?", "answer": "Side answer 1 <b>literal</b>"}]
+    assert page.eval("view.state.busy && !$('log').textContent.includes('Side answer') "
                      "&& !sentElsewhere().includes('/btw Why?')")
-    page.eval("api = (path, body) => { if (!path.startsWith('/api/sessions/example/')) return baseApi(path, body); "
-              "sideCalls.push({path,body}); return new Promise(() => {}); }; "
-              "setInput('/btw Waiting'); grow(); void send()")
-    page.wait_for("$('dialog').open && sideCalls.length === 2")
+    # closed or behind another tab, the thread is kept
     browser_ui.key(page, "Escape")
-    page.wait_for("!$('dialog').open && sideCalls.length === 3")
-    assert page.eval("view.state.busy && sideCalls[2].body.cancel && sideCalls[2].body.id === sideCalls[1].body.id")
+    page.wait_for("$('drawer').hidden")
+    page.eval("openSide()")
+    page.wait_for("document.querySelectorAll('.side-exchange').length === 2")
+    assert page.eval("document.querySelector('.drawer-tabs .on').dataset.panel") == "side"
+    assert page.eval("document.querySelectorAll('.drawer-tabs button').length") == 5
+    assert "not saved" in page.eval("document.querySelector('.side-kept').textContent")
+
+
+def test_browser_side_question_can_be_stopped(page):
+    fake_side(page, "return body.cancel ? {} : new Promise(() => {});")
+    page.eval("openSide('Waiting')")
+    page.wait_for("sideCalls.length === 1 && document.querySelector('.side-ask button').title === 'Stop'")
+    browser_ui.click(page, ".side-ask button")
+    page.wait_for("sideCalls.length === 2")
+    assert page.eval("view.state.busy && sideCalls[1].body.cancel && sideCalls[1].body.id === sideCalls[0].body.id")
 
 
 def test_cancel_only_the_matching_side_request(client, tmp_path, monkeypatch):
@@ -194,7 +227,7 @@ def test_cancel_only_the_matching_side_request(client, tmp_path, monkeypatch):
 
 def test_browser_btw_real_session_preserves_original_text(page, tmp_path):
     session.set_trust(tmp_path, True)
-    srv = FakeResponses([[say("A lock protects the queue.")], [say("Continue")]])
+    srv = FakeResponses([[say("A lock protects the queue.")], [say("Continue")], [say("Follow-up")]])
     session.save_setting("api_base", srv.url)
     try:
         sid = page.eval("api('/api/sessions', {}).then(made => made.id)")
@@ -208,16 +241,18 @@ def test_browser_btw_real_session_preserves_original_text(page, tmp_path):
         page.wait_for("$('input').value === '/btw '")
         page.call("Input.insertText", {"text": "Next"})
         browser_ui.key(page, "Enter")
-        page.wait_for("$('dialog').open && $('dialog').textContent.includes('Continue')")
+        page.wait_for("$('drawer').textContent.includes('Continue')")
         page.eval("freehandLanguage('zh-TW')")
-        page.wait_for("document.documentElement.lang === 'zh-TW' && $('dialog').querySelector('button').textContent "
-                      "!== 'Close'")
-        assert page.eval("$('dialog').querySelector('p').textContent") == "Next"
-        assert page.eval("$('dialog').querySelector('.side-answer').textContent") == "Continue"
+        page.wait_for("document.documentElement.lang === 'zh-TW' "
+                      "&& document.querySelector('.side-kept').textContent.startsWith('臨時對話')")
+        assert page.eval("document.querySelector('.side-asked').textContent") == "Next"
+        assert page.eval("document.querySelector('.side-answer').textContent") == "Continue"
         browser_ui.review_screenshots(page, "btw")
-        assert len(srv.requests) == 2 and "A lock protects the queue." in json.dumps(srv.requests[1])
-        browser_ui.key(page, "Escape")
-        page.wait_for("!$('dialog').open")
+        page.eval("freehandLanguage('en'); askSide(sideThread(), 'And now?')")
+        page.wait_for("$('drawer').textContent.includes('Follow-up')")
+        assert len(srv.requests) == 3 and "A lock protects the queue." in json.dumps(srv.requests[1])
+        last = json.dumps(srv.requests[2]["input"][-1])
+        assert all(part in last for part in ("Question: Next", "Answer: Continue", "And now?"))
     finally:
         srv.close()
 
@@ -257,7 +292,7 @@ def test_browser_renders_stream_before_completion(page, tmp_path, monkeypatch):
         page.eval(f"openSession({json.dumps(sid)}).then(() => true)")
         page.eval("setInput('/btw Preview'); grow(); void send()")
         page.wait_for("document.querySelector('.side-answer strong')?.textContent === '片段'", timeout=5)
-        assert not page.eval("$('dialog').textContent.includes('hidden') || $('log').textContent.includes('片段')")
+        assert not page.eval("$('drawer').textContent.includes('hidden') || $('log').textContent.includes('片段')")
         release.set()
         page.wait_for("document.querySelector('.side-answer code')?.textContent === 'done'")
         browser_ui.key(page, "Escape")
@@ -374,15 +409,11 @@ def test_a_failure_says_why(tmp_path, monkeypatch, status, body, words):
 
 
 def test_browser_keeps_partial_text_and_says_why(page):
-    page.eval("view.session = 'example'; setState({id:'example', model:'fake', project:null, busy:true}); "
-              "window.baseApi = api; api = async (path, body, signal, onDelta) => { "
-              "if (!path.startsWith('/api/sessions/example/')) return baseApi(path, body); "
-              "onDelta('Half an '); return {text:'Half an answer', "
-              "note:'The answer was cut off before it finished.'}; }; "
-              "freehandLanguage('en'); setInput('/btw Why?'); grow(); void send()")
-    page.wait_for("$('dialog').open && $('dialog').textContent.includes('Half an answer')")
-    assert "cut off before it finished" in page.eval("$('dialog').textContent")
+    fake_side(page, "onDelta('Half an '); return {text:'Half an answer', "
+                    "note:'The answer was cut off before it finished.'};")
+    page.eval("setInput('/btw Why?'); grow(); void send()")
+    page.wait_for("$('drawer').textContent.includes('cut off before it finished')")
+    assert "Half an answer" in page.eval("$('drawer').textContent")
     browser_ui.review_screenshots(page, "btw-cut-off")
     page.eval("freehandLanguage('zh')")
-    page.wait_for("$('dialog').textContent.includes('回答尚未完成就被截断')")
-    browser_ui.key(page, "Escape")
+    page.wait_for("$('drawer').textContent.includes('回答尚未完成就被截断')")

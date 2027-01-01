@@ -2448,16 +2448,18 @@ def wait(label: str, work: Callable[[], Any], *, style: Any, input: Any = None, 
 
 
 def side_answer(question: str, work: Callable[[Callable[[str], None]], str],
-                render: Callable[[str, int], list[Fragments]], after: Callable[[], str], *, style: Any, input: Any,
-                output: Any, log: ScreenLog | None) -> None:
+                render: Callable[[str, int], list[Fragments]], after: Callable[[], str],
+                activity: Callable[[], Fragments], *, style: Any, input: Any, output: Any,
+                log: ScreenLog | None) -> None:
     """Keep the answer out of scrollback while the main turn continues drawing above it. *after*: why the
-    finished answer is missing or incomplete, if it is."""
+    finished answer is missing or incomplete, if it is. *activity*: the main turn's line, [] when it is over."""
     offset = 0
     kb = KeyBindings()
     partial = ""
     done = False
     cached = ("", 0)
     lines: list[Fragments] = []
+    copied = False
 
     def add(delta: str) -> None:
         nonlocal partial
@@ -2470,19 +2472,30 @@ def side_answer(question: str, work: Callable[[Callable[[str], None]], str],
 
     def body() -> Fragments:
         nonlocal offset, cached, lines
-        width = max(10, _columns(app) - 4)
+        width = max(10, _columns(app) - 6)
         ending = [line for part in after().split("\n") for line in textwrap.wrap(part, width)] if done else []
-        height = max(1, _rows(app) - 7 - len(ending))
+        above = "".join(text for _, text, *_ in activity()).count("\n") + 2
+        height = max(1, _rows(app) - 9 - above - len(ending))
         current = (partial, width)
         if current != cached or done and not partial:
             lines = render(*current) if current[0] else [] if done else [[("class:dim", "Asking…")]]
             cached = current
         offset = max(0, min(offset, len(lines) - height))
-        out = [("class:accent", " /btw " + fit(" ".join(question.split()), width - 4))]
+        out = [("class:dim", "  /btw "), ("class:bold", fit(" ".join(question.split()), width - 4) + "\n")]
         for line in lines[offset:offset + height]:
-            out += [("", "\n  "), *line]
-        out += [("class:dim", "\n  " + line) for line in ending]
-        return out + [("class:dim", "\n ↑↓ scroll · esc " + ("close" if done else "cancel"))]
+            out += [("", "\n    "), *line]
+        out += [("class:dim", "\n    " + line) for line in ending]
+        keys = (["↑↓ to scroll"] if len(lines) > height else []) + (
+            ["copied" if copied else "c to copy"] if done and partial else []) + [
+            "esc to close" if done else "esc to cancel"]
+        return out + [("class:dim", "\n\n  " + " · ".join(keys))]
+
+    @kb.add("c")
+    def copy(event: Any) -> None:
+        nonlocal copied
+        if done and partial:
+            copy_to_clipboard(partial, event.app.output)
+            copied = True
 
     @kb.add("up")
     @kb.add("down")
@@ -2501,8 +2514,12 @@ def side_answer(question: str, work: Callable[[Callable[[str], None]], str],
     def close(event: Any) -> None:
         event.app.exit()
 
-    app = _modal([Window(FormattedTextControl(body), dont_extend_height=True, wrap_lines=False)], kb,
-                 style=style, input=input, output=output, log=log, refresh=0.1)
+    working = Condition(lambda: bool(activity()))
+    parts = [ConditionalContainer(Window(FormattedTextControl(activity), dont_extend_height=True), filter=working),
+             ConditionalContainer(Window(height=1), filter=working),
+             Window(char="─", height=1, style="class:rule"),
+             Window(FormattedTextControl(body), dont_extend_height=True, wrap_lines=False)]
+    app = _modal(parts, kb, style=style, input=input, output=output, log=log, refresh=0.1)
     run_question(app, pre_run=lambda: threading.Thread(target=run, name="freehand-btw", daemon=True).start())
 
 

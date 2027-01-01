@@ -1886,4 +1886,9 @@ export default {
   "Remove worktree?": "Çalışma ağacı kaldırılsın mı?",
   "Remove skill?": "Beceri kaldırılsın mı?",
   "restored": "Geri yüklendi",
+  "Ask a side question": "Ara soru sor",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Bu konuşmayı bölmeden hakkında soru sorun. Model, daha önce gördüklerine dayanarak yanıt verir.",
+  "Temporary: not saved, and cleared when the page reloads": "Geçici: kaydedilmez, sayfa yenilendiğinde silinir",
+  "ask a side question without interrupting the model": "modeli bölmeden ara soru sor",
 };

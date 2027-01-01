@@ -46,9 +46,13 @@ PROVIDERS = {providers.RESPONSES: _Responses, providers.CHAT: providers.Chat, pr
 class Question:
     """answer() returns the text to show; *note* then says why it is missing or incomplete."""
 
-    def __init__(self, parent: Agent, text: str):
+    def __init__(self, parent: Agent, text: str, earlier: list[tuple[str, str]] | None = None):
         self.cfg = dict(parent.cfg)
         self.text, self.prompt, self.h = text, parent.prompt, parent.h
+        if earlier:
+            before = "\n\n".join(f"Question: {q}\nAnswer: {a}" for q, a in earlier)
+            self.text = (f"Earlier side questions, for reference:\n\n{before}\n\n"
+                         f"The side question to answer now:\n{text}")
         self.session_id = parent.meta["session_id"]
         self.tools = parent.tools
         self.request_ends = list(parent.request_ends)

@@ -1711,4 +1711,9 @@ export default {
   "Remove worktree?": "ワークツリーを削除しますか？",
   "Remove skill?": "スキルを削除しますか？",
   "restored": "復元しました",
+  "Ask a side question": "補足の質問をする",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "会話を中断せずに、その内容について質問できます。モデルはすでに見た内容をもとに回答します。",
+  "Temporary: not saved, and cleared when the page reloads": "一時的な会話です。保存されず、ページを再読み込みすると消えます",
+  "ask a side question without interrupting the model": "モデルを中断せずに補足の質問をする",
 };

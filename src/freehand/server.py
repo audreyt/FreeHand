@@ -1535,7 +1535,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             self.json(unexpected(exc), 500)
 
-    def stream_side(self, c: Controller, key: str, text: str) -> None:
+    def stream_side(self, c: Controller, key: str, text: str, earlier: list[tuple[str, str]]) -> None:
         """Only the requesting tab sees this stream. Never put side text on the session event bus."""
         started = False
 
@@ -1554,7 +1554,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
-            reply = c.side_question(key, text, lambda delta: send(delta=delta))
+            reply = c.side_question(key, text, lambda delta: send(delta=delta), earlier)
             send(**reply)
         except OSError:
             self.close_connection = True
@@ -1765,10 +1765,13 @@ class Handler(BaseHTTPRequestHandler):
                     return {"ok": True}
                 if not isinstance(text, str) or not text.strip():
                     raise ApiError(400, "Enter a question after /btw.")
+                asked = data.get("earlier") if isinstance(data.get("earlier"), list) else []
+                earlier = [(str(e.get("question") or ""), str(e.get("answer") or "")) for e in asked[-20:]
+                           if isinstance(e, dict)]
                 if data.get("stream") is True:
-                    self.stream_side(c, key, text.strip())
+                    self.stream_side(c, key, text.strip(), earlier)
                     return None
-                return c.side_question(key, text.strip())
+                return c.side_question(key, text.strip(), earlier=earlier)
             if action == "suggestion":
                 return c.suggest(str(data.get("turn") or ""), cancel=data.get("cancel") is True)
             if action == "config":

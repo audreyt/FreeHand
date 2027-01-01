@@ -58,7 +58,7 @@ COMMAND_GROUPS = [
     ("Conversation", {
         "/diff": "file changes since your last message (/diff all: since the first; /diff PATH: one file)",
         "/undo": "put the files back as they were before your last message",
-        "/btw": "ask about the current context (separate request, tools disabled)",
+        "/btw": "ask a side question without interrupting the model",
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
         "/context": "open the model's editable transcript in $EDITOR",
@@ -1619,7 +1619,7 @@ class Interactive:
         tokens = round(r.stream_chars / 4)
         if tokens:
             parts.append(f"↓ {kfmt(tokens).lower()} tokens")
-        if not self.stopping and not (self.prompt and self.prompt.question):   # there Esc is the dialog's
+        if not (self.stopping or self.asking or self.prompt and self.prompt.question):   # there Esc is the dialog's
             parts.append("esc to interrupt")
         doing = "Stopping" if self.stopping else r.doing()
         while len(parts) > 1 and tui.get_cwidth(doing) + len("  " + " · ".join(parts)) + 5 > width:
@@ -2722,13 +2722,17 @@ class Interactive:
 
         def render(answer: str, width: int) -> list[tui.Fragments]:
             screen = tui.ScreenLog()
-            console = Console(file=screen, width=width, force_terminal=True, highlight=False, color_system="standard")
+            # the colours of the conversation above it
+            console = Console(file=screen, width=width, force_terminal=True, highlight=False, legacy_windows=False,
+                              color_system=self.c.color_system or "standard")  # type: ignore[arg-type]
+            console.push_theme(style.rich_theme(self.renderer.p))
             console.print(Md(answer, self.renderer.syntax))
             return screen.view(len(screen.lines))
 
         self.asking = "Side question"
         try:
-            tui.side_answer(clean(text), question.answer, render, lambda: clean(question.note), style=self.style,
+            tui.side_answer(clean(text), question.answer, render, lambda: clean(question.note),
+                            lambda: self.activity() if self.busy else [], style=self.style,
                             input=self.pt_input, output=self.pt_output, log=self.log)
         finally:
             question.cancel()

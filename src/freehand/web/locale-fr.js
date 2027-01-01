@@ -1952,4 +1952,11 @@ export default {
   "Remove worktree?": "Supprimer l’arbre de travail ?",
   "Remove skill?": "Supprimer la compétence ?",
   "restored": "Restauration effectuée",
+  "Ask a side question": "Poser une question annexe",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Posez une question sur cette conversation sans l’interrompre. Le modèle répond à partir de ce qu’il "
+      + "a déjà vu.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Temporaire : non enregistré, et effacé au rechargement de la page",
+  "ask a side question without interrupting the model": "poser une question annexe sans interrompre le modèle",
 };

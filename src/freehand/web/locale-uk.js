@@ -1899,4 +1899,10 @@ export default {
   "Remove worktree?": "Видалити робоче дерево?",
   "Remove skill?": "Видалити навичку?",
   "restored": "Відновлено",
+  "Ask a side question": "Поставити побічне запитання",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Запитайте про цю розмову, не перериваючи її. Модель відповідає на основі того, що вже бачила.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Тимчасово: не зберігається і зникає після перезавантаження сторінки",
+  "ask a side question without interrupting the model": "поставити побічне запитання, не перериваючи модель",
 };

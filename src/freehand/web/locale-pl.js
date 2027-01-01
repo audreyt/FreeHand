@@ -1901,4 +1901,10 @@ export default {
   "Remove worktree?": "Usunąć drzewo robocze?",
   "Remove skill?": "Usunąć umiejętność?",
   "restored": "Przywrócono",
+  "Ask a side question": "Zadaj pytanie poboczne",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Zapytaj o tę rozmowę, nie przerywając jej. Model odpowiada na podstawie tego, co już widział.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Tymczasowe: nie jest zapisywane i znika po ponownym wczytaniu strony",
+  "ask a side question without interrupting the model": "zadaj pytanie poboczne bez przerywania pracy modelu",
 };
