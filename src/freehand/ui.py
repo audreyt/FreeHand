@@ -1551,6 +1551,7 @@ class Interactive:
         self.queue_lock = threading.RLock()
         self.question_boxes: dict[Path, questions.Questions] = {}
         self.sent_as: dict[str, str] = {}       # a queued message as typed -> as the model gets it (@ expanded)
+        self.send_now_requested = False
         self.images: dict[int, tuple[str, bytes]] = {}
         self.image_paths: dict[int, str] = {}          # an image pasted as a file: its path, for the history
         self.pastes: dict[int, str] = {}
@@ -1742,9 +1743,12 @@ class Interactive:
                     ("class:band bold", tui.pad(tui.fit(clean(first), width - 5), width - 3))]
         count = f"{len(queued)} messages wait" if len(queued) > 1 else "Waiting"
         note = [("class:accent", "\n   ⎿ "), ("", f"{count} for the next step")]
-        hint = " · ↑ takes back the last" if len(queued) > 1 else " · ↑ takes it back"
-        if tui.get_cwidth(note[1][1] + hint) + 6 <= width:
-            note.append(("class:dim", hint))
+        room = width - 6 - tui.get_cwidth(note[1][1])
+        for hint, style_ in ((" · ctrl-x ctrl-s sends now", ""),
+                             (" · ↑ takes back the last" if len(queued) > 1 else " · ↑ takes it back", "class:dim")):
+            if not self.stopping and tui.get_cwidth(hint) <= room:
+                note.append((style_, hint))
+                room -= tui.get_cwidth(hint)
         return out + note
 
     @property
@@ -1788,9 +1792,34 @@ class Interactive:
     def interrupt(self) -> None:
         if self.busy:
             self.stopping = True
+            self.send_now_requested = False             # Esc overrules a send-now that has not stopped the turn yet
             self.agent.cancel()
             self.questions.clear()
             self.refresh()
+
+    def send_now(self, draft: str) -> bool:
+        """Stop the running turn so the waiting messages (and a typed draft) go to the model at once.
+        Returns whether the draft was taken and can leave the input."""
+        if not self.busy:
+            return False
+        submitted = draft_returned = False
+        if draft.strip():
+            prefill_before = self.prefill
+            submitted = self.handle(draft) == "submitted"
+            if not submitted and self.prefill != prefill_before:
+                # Busy Enter gives an image or a mistyped command back; here it never left the input.
+                self.prefill = prefill_before
+                draft_returned = True
+        with self.queue_lock:
+            if not self.queued:
+                # The draft may have started a new turn or already been taken by the worker.
+                if not submitted and self.busy:
+                    self.flash("Nothing to send")
+                return submitted
+            # The worker must not pick up the next message before this turn's cancel has landed.
+            self.interrupt()
+            self.send_now_requested = True
+        return not draft_returned
 
     def _wait_snapshot(self) -> None:
         snap = self._last_snap
@@ -2184,12 +2213,12 @@ class Interactive:
                 self.queued.append(text)
                 self.sent_as[text] = model_text
                 self.agent.queue_message(model_text)
-                return None
+                return "submitted"
         self.renderer.user(stripped, labels)
         for note in problems:
             self.renderer.info(Text(note, style="warn"))
         self.start_turn(model_text, images)
-        return None
+        return "submitted"
 
     def shell(self, text: str) -> None:
         """`!command` runs in your shell and the model gets the output with your next message; `!!command` only runs."""
@@ -2314,6 +2343,7 @@ class Interactive:
         self.renderer.stream_chars = 0
 
         def finish() -> None:
+            self.send_now_requested = False
             self.return_pending()
             self.stopping = False
             self.renderer.close_line()
@@ -2325,19 +2355,23 @@ class Interactive:
                 message: str | None = text
                 attached = images or []
                 while message:
-                    if not self.send(message, attached):
-                        break
+                    sent = self.send(message, attached)
                     attached = []
                     with self.queue_lock:
-                        leftovers = self.agent.take_inbox()   # sent after the model's last step: the next message
-                        if not leftovers:
+                        if not sent and not self.send_now_requested:
+                            break
+                        if self.send_now_requested:
+                            # The turn may have ended naturally just before the shortcut was pressed.
+                            self.agent.reset_cancel()
+                            self.stopping = self.send_now_requested = False
+                        pending, typed = self._take_pending()
+                        if not pending:
                             finished = True
                             finish()
                             self.offer_suggestion()
                             return
-                        self.queued.clear()
-                    message = "\n\n".join(leftovers)
-                    self.renderer.user(message)
+                    message = "\n\n".join(pending)
+                    self.renderer.user(message if sent else "\n\n".join(typed))
             finally:
                 if not finished:
                     with self.queue_lock:
@@ -2347,17 +2381,22 @@ class Interactive:
         self.worker = threading.Thread(target=work, name="freehand-turn", daemon=True)
         self.worker.start()
 
+    def _take_pending(self) -> tuple[list[str], list[str]]:
+        """Under queue_lock, match the remaining inbox to the original drafts before @ expansion."""
+        pending = self.agent.take_inbox()
+        queued = list(self.queued)
+        self.queued.clear()
+        restored = []
+        for message in pending:
+            index = next((i for i, text in enumerate(queued) if self.sent_as.get(text, text) == message), None)
+            restored.append(queued.pop(index) if index is not None else message)
+        self.sent_as.clear()
+        return pending, restored
+
     def return_pending(self) -> None:
         """A failed or stopped turn must leave no invisible messages for the next request."""
         with self.queue_lock:
-            pending = self.agent.take_inbox()
-            queued = list(self.queued)
-            self.queued.clear()
-            restored = []
-            for message in pending:
-                index = next((i for i, text in enumerate(queued) if self.sent_as.get(text, text) == message), None)
-                restored.append(queued.pop(index) if index is not None else message)
-            self.sent_as.clear()
+            _, restored = self._take_pending()
             if restored:
                 self.renderer.info(Text("Not sent: " + " / ".join(t.splitlines()[0][:60] for t in restored)
                                         + " · back in the input", style="dim"))
@@ -2459,7 +2498,6 @@ class Interactive:
             self._said = ""
             self.wait_stage(cut=True)
             self.renderer.interrupted()
-            self.return_pending()
             return False
         except SessionBusy as exc:
             ready.wait()

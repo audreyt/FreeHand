@@ -53,7 +53,8 @@ from freehand.runtime import osutil
 
 Fragments = list[tuple[str, str]]
 SHORTCUTS = [("/", "commands"), ("@", "mention a file"), ("!", "shell command"),
-             ("enter", "send"), ("alt+enter", "new line"), ("↑ ↓", "history"), ("ctrl+r", "search history"),
+             ("enter", "send"), ("ctrl+x ctrl+s", "send now"), ("alt+enter", "new line"), ("↑ ↓", "history"),
+             ("ctrl+r", "search history"),
              ("ctrl+g", "edit in $EDITOR"), ("alt+p", "switch model"),
              ("esc", "stop the model"), ("esc esc", "rewind, or clear"), ("ctrl+o", "command output"),
              ("ctrl+v", "paste an image"), ("pgup pgdn", "scroll"), ("ctrl+f", "search"),
@@ -1172,8 +1173,7 @@ class InputArea:
         self.menu_closed = not insert.endswith("/")
         return insert
 
-    def _submit(self) -> None:
-        text = self.buffer.text
+    def _remember(self, text: str) -> None:
         if text.strip():
             # what a placeholder stands for: recalled later, "[Pasted text #1 +60 lines]" pointed at nothing
             keep = getattr(self.host, "for_history", None)
@@ -1181,6 +1181,10 @@ class InputArea:
             strings = self.buffer.history.get_strings()
             if kept.strip() and (not strings or strings[-1] != kept):
                 self.buffer.history.append_string(kept)
+
+    def _submit(self) -> None:
+        text = self.buffer.text
+        self._remember(text)
         self.app.exit(result=text)
 
     def _placeholder(self, before: bool) -> tuple[int, int] | None:
@@ -1687,6 +1691,13 @@ class InputArea:
             if hasattr(__import__("signal"), "SIGTSTP"):
                 event.app.suspend_to_background()
 
+        @kb.add("c-x", "c-s", filter=~menu & typing)
+        def _(event: Any) -> None:
+            text = self.buffer.text
+            if self.host.send_now(text):
+                self._remember(text)
+                self.buffer.reset()
+
         @kb.add("c-g", filter=~menu & typing)
         @kb.add("c-x", "c-e", filter=~menu & typing)
         def _(event: Any) -> None:
@@ -1967,9 +1978,10 @@ class InputArea:
     def _help(self) -> Fragments:
         """The shortcuts in as many columns as fit, each key in its own column so the eye can run down them."""
         width = self._width()
-        key_w = max(get_cwidth(k) for k, _ in SHORTCUTS) + 1
-        what_w = max(get_cwidth(w) for _, w in SHORTCUTS) + 1
-        cols = max(1, min(3, (width - 1) // (2 + key_w + what_w)))
+        # A two-key sequence can use the space beside its short description without widening every column.
+        key_w = max(get_cwidth(k) for k, _ in SHORTCUTS if " " not in k) + 1
+        cell_w = max(max(key_w, get_cwidth(k) + 1) + get_cwidth(w) for k, w in SHORTCUTS) + 1
+        cols = max(1, min(3, (width - 1) // (2 + cell_w)))
         rows = -(-len(SHORTCUTS) // cols)
         lines: list[Fragments] = []
         for r in range(rows):                                   # filled down the columns: related keys stay together
@@ -1978,8 +1990,9 @@ class InputArea:
                 i = c * rows + r
                 if i < len(SHORTCUTS):
                     key, what = SHORTCUTS[i]
-                    line += [("class:key", "  " + pad(key, key_w)), ("class:dim", pad(what, what_w))]
-            lines.append(line)
+                    label = pad(key + " ", key_w)
+                    line += [("class:key", "  " + label), ("class:dim", pad(what, cell_w - get_cwidth(label)))]
+            lines.append(_clip_fragments(line, width) if width < 2 + cell_w else line)
         available = max(2, _rows(self.app) - 5 - (2 if self.host.busy else 0))
         paged = len(lines) > available
         count = available - 1 if paged else available
@@ -2008,7 +2021,8 @@ class InputArea:
             return [("class:prompt.shell", "! shell"),
                     ("class:dim", " · the model sees the output · !! keeps it private")]
         if self.host.busy:
-            return [("class:dim", "enter queues a message")]
+            return [("class:dim", "enter queues · ctrl-x ctrl-s sends now" if self.buffer.text.strip()
+                     else "enter queues a message")]
         return [("class:dim", "? for shortcuts")]
 
     def _status_line(self) -> str | None:

@@ -259,7 +259,8 @@ def test_an_answer_sent_while_the_model_works_waits_as_what_was_said(tmp_path):
     app.renderer.asked["0123456789ab"] = ["Export format?", "File name?"]
     app.queued = ["Reply to 0123456789ab:\nExport format?\nCSV\nFile name?\nreport.csv"]
     waiting = [line.rstrip() for line in plain(app.activity()).split("\n")[-2:]]
-    assert waiting == [" › CSV · report.csv", "   ⎿ Waiting for the next step · ↑ takes it back"]  # not the form sent
+    assert waiting == [" › CSV · report.csv",
+                       "   ⎿ Waiting for the next step · ctrl-x ctrl-s sends now · ↑ takes it back"]  # not the form sent
     app.queued = ["Reply to 0123456789ab:\nSkipped."]
     assert plain(app.activity()).split("\n")[-2].rstrip() == " › Skipped"
 
@@ -273,7 +274,7 @@ def test_waiting_messages_look_like_sent_ones_apart_from_the_running_command(tmp
     lines = plain(app.activity()).split("\n")
     assert lines[1].startswith(" │  $ sleep 60") and lines[2] == ""              # off the command's thread
     assert lines[3].startswith(" › 第一条") and "…" in lines[3] and lines[4].rstrip() == " › second …"
-    assert lines[5] == "   ⎿ 2 messages wait for the next step"                   # the hint goes first when narrow
+    assert lines[5] == "   ⎿ 2 messages wait for the next step"                   # the hints go first when narrow
     assert get_cwidth(lines[3]) == get_cwidth(lines[4]) == 60                     # one even band
     assert all("class:band" in s for s, t, *_ in app.activity() if "second" in t)
     app.queued = [f"message {n}" for n in range(9)]
@@ -324,7 +325,10 @@ def test_the_activity_line_names_the_running_command_and_times_it(tmp_path, monk
     assert lines[0] == " ● Running…  1m 15s · esc to interrupt"
     assert lines[1] == " │  $ pytest -q tests · 8s"                                   # which command, for how long
     assert [line.rstrip() for line in lines[2:]] == [
-        "", " › also look at the docs", "   ⎿ Waiting for the next step · ↑ takes it back"]
+        "", " › also look at the docs", "   ⎿ Waiting for the next step · ctrl-x ctrl-s sends now"]
+    app.c.width = 100
+    assert plain(app.activity()).endswith("for the next step · ctrl-x ctrl-s sends now · ↑ takes it back")
+    app.c.width = 60
     app.renderer.tool = ("bash", {"command": "python3 " + "x" * 200})
     assert all(get_cwidth(line) <= 60 for line in plain(app.activity()).split("\n"))
     app.renderer.tool, app.renderer.title, app.queued = None, "Clarifying the task", []
@@ -375,11 +379,14 @@ def test_the_footer_gives_up_the_least_important_first_as_the_terminal_narrows()
         assert get_cwidth(plain(area._footer())) <= max(columns, 23)
     busy = plain(input_area(120, parts, busy=True)._footer())
     assert "enter queues a message" in busy and "? for shortcuts" not in busy
+    area = input_area(120, parts, busy=True)
+    area.buffer.text = "a draft"                                # both keys act on it
+    assert "enter queues · ctrl-x ctrl-s sends now" in plain(area._footer())
 
 
 def test_the_command_menu_and_the_shortcuts_fit_a_narrow_terminal():
     from prompt_toolkit.document import Document
-    for columns in (60, 80, 120):
+    for columns in (32, 40, 60, 80, 120):
         area = input_area(columns, ("m", None, ""), commands=ui.COMMANDS)
         area.buffer.set_document(Document("/", 1))
         menu = plain(area._menu()).split("\n")
@@ -389,7 +396,8 @@ def test_the_command_menu_and_the_shortcuts_fit_a_narrow_terminal():
         assert len({line.index(" ", 4) for line in menu[:-1]}) > 0
         keys = plain(area._help()).split("\n")
         assert all(get_cwidth(line) <= columns for line in keys)
-        assert len(keys) == {60: 9, 80: 9, 120: 6}[columns]                           # two columns, then three
+        assert len(keys) == {32: 19, 40: 19, 60: 10, 80: 10, 120: 7}[columns]
+        assert any("ctrl+x ctrl+s" in line and "send now" in line for line in keys)
         assert sum(line.count(key) for line in keys for key, _ in tui.SHORTCUTS[:3]) >= 3
     selected = [st for st, t in area._menu() if t.startswith("/diff")]
     assert selected == ["class:suggest.selected"]
@@ -716,7 +724,7 @@ def test_every_command_is_in_a_help_group_and_in_the_usage_document(tmp_path):
         servers = next(i for i, line in enumerate(lines) if "/mcp" in line)
         assert lines.index("  Setup") < servers < lines.index("  Keys")
         keys = lines[lines.index("  Keys") + 1:]
-        assert len(keys) == {60: 10, 120: 7}[width] and "esc esc" in "\n".join(keys)   # compact: in columns
+        assert len(keys) == {60: 21, 120: 7}[width] and "esc esc" in "\n".join(keys)   # compact: in columns
 
 
 def test_status_names_the_credentials_and_counts_mcp_servers_and_skills(tmp_path, isolated_home, monkeypatch):

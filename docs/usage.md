@@ -67,6 +67,7 @@ without a desktop the address is copied instead. With `/mouse` off, clicks belon
 | Key | What it does |
 |---|---|
 | Enter | send; while the model works, the message is delivered at its next step |
+| Ctrl-X Ctrl-S | while the model works, stop the turn and send waiting messages and the current draft now |
 | ↑, ↓ | go through what you sent; past the newest, back to what you were typing |
 | ↑ on an empty input, while the model works | take back the last queued message before the model reads it; an answer goes back to its question |
 | F2 | leave a question for your draft, and come back to it. A question opens by itself, your draft kept: Enter or its number takes a choice, ↑/↓ move, the last row is the one to type on, ←/→ or Tab change question, Esc declines them all. A click on a choice answers. [`keys.answer`](config.md#interface) changes the key |
@@ -294,7 +295,9 @@ See also the [interface controls guide](web-ui.md) for previews, code wrapping a
   dropping to insert an editable path instead. Your own commands (below) are listed after `/`. Enter while the
   model works sends the message to its next step, or, with a GPT-6 model at OpenAI, steers the response it is
   writing (below). Cmd/Ctrl-Enter queues a separate follow-up until the turn finishes; Shift-Enter adds a new line,
-  and Esc stops the model. A queued message can be taken back ("take back") until the model reads it;
+  and Esc stops the model. "Send now" beside a message waiting for the next step stops the current reply or command
+  and sends what waits for that step at once; what the command had already done is not undone.
+  A queued message can be taken back ("take back") until the model reads it;
   an answer to the model's questions goes back to its question, open again as you answered it;
   ones a stop left unsent come back into the input. ↑ and ↓ go through what you sent, as in the terminal. What you
   type stays in the input when you pick a model, switch sessions or reload, and anything that comes back to the
