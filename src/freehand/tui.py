@@ -2447,6 +2447,61 @@ def wait(label: str, work: Callable[[], Any], *, style: Any, input: Any = None, 
     return True, box.get("result")
 
 
+def side_answer(question: str, work: Callable[[Callable[[str], None]], str],
+                render: Callable[[str, int], list[Fragments]], *, style: Any, input: Any, output: Any,
+                log: ScreenLog | None) -> None:
+    """Keep the answer out of scrollback while the main turn continues drawing above it."""
+    offset = 0
+    kb = KeyBindings()
+    partial = ""
+    done = False
+    cached = ("", 0)
+    lines: list[Fragments] = []
+
+    def add(delta: str) -> None:
+        nonlocal partial
+        partial += delta
+
+    def run() -> None:
+        nonlocal partial, done
+        partial = work(add)
+        done = True
+
+    def body() -> Fragments:
+        nonlocal offset, cached, lines
+        width, height = max(10, _columns(app) - 4), max(1, _rows(app) - 7)
+        current = (partial, width)
+        if current != cached:
+            lines = render(*current) if current[0] else [[("class:dim", "Asking…")]]
+            cached = current
+        offset = max(0, min(offset, len(lines) - height))
+        out = [("class:accent", " /btw " + fit(" ".join(question.split()), width - 4))]
+        for line in lines[offset:offset + height]:
+            out += [("", "\n  "), *line]
+        return out + [("class:dim", "\n ↑↓ scroll · esc " + ("close" if done else "cancel"))]
+
+    @kb.add("up")
+    @kb.add("down")
+    @kb.add("pageup")
+    @kb.add("pagedown")
+    def scroll(event: Any) -> None:
+        nonlocal offset
+        key = event.key_sequence[-1].key
+        step = max(1, _rows(app) - 8) if key in (Keys.PageUp, Keys.PageDown) else 1
+        offset += -step if key in (Keys.Up, Keys.PageUp) else step
+
+    @kb.add("escape", eager=True)
+    @kb.add("enter")
+    @kb.add("c-c")
+    @kb.add("c-d")
+    def close(event: Any) -> None:
+        event.app.exit()
+
+    app = _modal([Window(FormattedTextControl(body), dont_extend_height=True, wrap_lines=False)], kb,
+                 style=style, input=input, output=output, log=log, refresh=0.1)
+    run_question(app, pre_run=lambda: threading.Thread(target=run, name="freehand-btw", daemon=True).start())
+
+
 def _rows(app: Application[Any]) -> int:
     try:
         return app.output.get_size().rows

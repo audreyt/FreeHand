@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Pertanyaan sampingan",
+  "Side questions take text only.": "Pertanyaan sampingan hanya menerima teks.",
+  "ask about the current context (separate request, tools disabled)":
+    "tanyakan konteks saat ini (permintaan terpisah, alat dinonaktifkan)",
   "$1 d": "$1 hari",
   "$1 turns · $2–$3 of $4": "$1 giliran · $2–$3 dari $4",
   "Turn $1: $2": "Giliran $1: $2",

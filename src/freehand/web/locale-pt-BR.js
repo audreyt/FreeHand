@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Pergunta à parte",
+  "Side questions take text only.": "Perguntas à parte aceitam apenas texto.",
+  "ask about the current context (separate request, tools disabled)":
+    "perguntar sobre o contexto atual (solicitação separada, ferramentas desativadas)",
   "$1 d": "$1 d",
   "$1 turns · $2–$3 of $4": "$1 turnos · $2–$3 de $4",
   "Turn $1: $2": "Turno $1: $2",

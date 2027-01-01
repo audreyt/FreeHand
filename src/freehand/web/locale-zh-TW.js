@@ -1,4 +1,7 @@
 export default {
+  "Side question": "順便問一下",
+  "Side questions take text only.": "只接受文字，請先移除附件。",
+  "ask about the current context (separate request, tools disabled)": "根據目前的上下文順便提問（另發請求，停用工具）",
   "$1 d": "$1 天",
   "$1 turns · $2–$3 of $4": "$1 輪 · 第 $2–$3 輪，共 $4 輪",
   "Turn $1: $2": "第 $1 輪：$2",

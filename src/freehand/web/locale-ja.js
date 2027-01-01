@@ -1,4 +1,7 @@
 export default {
+  "Side question": "ちょっと質問",
+  "Side questions take text only.": "質問にはテキストのみ入力できます。",
+  "ask about the current context (separate request, tools disabled)": "現在のコンテキストについて質問する（別のリクエスト、ツール無効）",
   "$1 d": "$1日",
   "$1 turns · $2–$3 of $4": "$1 ターン · 全 $4 ターン中 $2–$3",
   "Turn $1: $2": "ターン $1：$2",

@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Pytanie poboczne",
+  "Side questions take text only.": "Pytania poboczne mogą zawierać tylko tekst.",
+  "ask about the current context (separate request, tools disabled)":
+    "zapytaj o bieżący kontekst (osobne żądanie, narzędzia wyłączone)",
   "$1 d": "$1 dni",
   "$1 turns · $2–$3 of $4": "Liczba tur: $1 · $2–$3 z $4",
   "Turn $1: $2": "Tura $1: $2",

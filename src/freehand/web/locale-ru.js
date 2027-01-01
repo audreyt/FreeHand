@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Попутный вопрос",
+  "Side questions take text only.": "Попутный вопрос может содержать только текст.",
+  "ask about the current context (separate request, tools disabled)":
+    "спросить о текущем контексте (отдельный запрос, инструменты отключены)",
   "$1 d": "$1 дн.",
   "$1 turns · $2–$3 of $4": "Ходов: $1 · $2–$3 из $4",
   "Turn $1: $2": "Ход $1: $2",

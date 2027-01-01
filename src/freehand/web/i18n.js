@@ -2,6 +2,9 @@
 (() => {
   // Canonical English keys and Simplified Chinese. Keep the other packs in sync with scripts/web_locales.py.
   const zh = {
+    "Side question": "顺便问一下",
+    "Side questions take text only.": "只能输入文字，不能添加附件。",
+    "ask about the current context (separate request, tools disabled)": "根据当前上下文提问（单独请求，禁用工具）",
     "$1 d": "$1 天",
     "$1 turns · $2–$3 of $4": "$1 轮 · 第 $2–$3 轮，共 $4 轮",
     "Turn $1: $2": "第 $1 轮：$2",

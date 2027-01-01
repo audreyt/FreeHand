@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Question en aparté",
+  "Side questions take text only.": "Les questions en aparté acceptent uniquement du texte.",
+  "ask about the current context (separate request, tools disabled)":
+    "poser une question sur le contexte actuel (requête distincte, outils désactivés)",
   "$1 d": "$1 j",
   "$1 turns · $2–$3 of $4": "$1 tours · $2–$3 sur $4",
   "Turn $1: $2": "Tour $1 : $2",

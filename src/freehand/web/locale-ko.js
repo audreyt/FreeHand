@@ -1,4 +1,7 @@
 export default {
+  "Side question": "별도 질문",
+  "Side questions take text only.": "별도 질문에는 텍스트만 입력할 수 있습니다.",
+  "ask about the current context (separate request, tools disabled)": "현재 맥락에 관해 질문하기(별도 요청, 도구 비활성화)",
   "$1 d": "$1일",
   "$1 turns · $2–$3 of $4": "$1턴 · 전체 $4턴 중 $2–$3",
   "Turn $1: $2": "$1번째 턴: $2",

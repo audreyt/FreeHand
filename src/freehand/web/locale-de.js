@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Zwischenfrage",
+  "Side questions take text only.": "Zwischenfragen sind nur als Text möglich.",
+  "ask about the current context (separate request, tools disabled)":
+    "zum aktuellen Kontext fragen (separate Anfrage, Werkzeuge deaktiviert)",
   "$1 d": "$1 T.",
   "$1 turns · $2–$3 of $4": "$1 Runden · $2–$3 von $4",
   "Turn $1: $2": "Runde $1: $2",

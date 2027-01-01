@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Câu hỏi bên lề",
+  "Side questions take text only.": "Câu hỏi bên lề chỉ nhận văn bản.",
+  "ask about the current context (separate request, tools disabled)":
+    "hỏi về ngữ cảnh hiện tại (yêu cầu riêng, tắt công cụ)",
   "$1 d": "$1 ngày",
   "$1 turns · $2–$3 of $4": "$1 lượt · $2–$3 trên $4",
   "Turn $1: $2": "Lượt $1: $2",

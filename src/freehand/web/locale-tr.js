@@ -1,4 +1,8 @@
 export default {
+  "Side question": "Ek soru",
+  "Side questions take text only.": "Ek sorular yalnızca metin içerebilir.",
+  "ask about the current context (separate request, tools disabled)":
+    "mevcut bağlam hakkında soru sor (ayrı istek, araçlar devre dışı)",
   "$1 d": "$1 g",
   "$1 turns · $2–$3 of $4": "$1 tur · $2–$3 / $4",
   "Turn $1: $2": "Tur $1: $2",

@@ -103,6 +103,7 @@ sharing.
 | `/remove-dir` | remove an additional folder from this project's `@` file completion (optional path argument) |
 | `/diff` | what the files changed since your last message (`/diff all`: the whole session; `/diff PATH` for one) |
 | `/undo` | restore the files to before one of your messages, one turn at a time |
+| `/btw` QUESTION | ask a separate question without steering or interrupting the current turn |
 | `/copy` | copy the model's last reply as Markdown; `/copy N` the Nth from the end, `/copy code` a code block |
 | `/fork` (or `/branch`) | go on in a copy of this session; it stays as it was (`--resume ID --fork` from the shell) |
 | `/vim` | vim keys in the input, or the usual ones again (`editor_mode` in config) |
@@ -114,6 +115,16 @@ sharing.
 | `/login` | continue with ChatGPT or paste an API key (typed unseen) |
 | `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
+
+Try `/btw Why use a lock here?` in the terminal or an open web conversation. The answer streams as Markdown.
+Esc dismisses it or requests cancellation without stopping the main turn. Neither question nor answer enters
+the conversation. Supported connections: Responses, Chat Completions and Anthropic Messages.
+
+This sends a separate, potentially billable request to the selected model with the **current model context**,
+including instructions, tool results and images still in that context. Freehand keeps the same prompt prefix,
+tool definitions and available cache keys or breakpoints, but disables tool selection and never runs a tool.
+A cache hit is not guaranteed. A full context can exceed the provider's limit; the side request never compacts
+the main session. Side usage is separate from the session totals.
 
 Additional folders are saved in your local Freehand settings for the selected project. The `@` picker inserts
 absolute paths for their files. Other projects have their own lists; the working directory and file preview and

@@ -121,7 +121,7 @@ const readResponse = async (response) => {
   return data;
 };
 
-async function api(path, body, signal) {
+async function api(path, body, signal, onDelta) {
   const headers = { ...window.freehandAuthHeaders() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const options = body === undefined ? { headers, signal } : { method: "POST", headers, body: JSON.stringify(body) };
@@ -130,6 +130,21 @@ async function api(path, body, signal) {
     response = await fetch(path, { ...options, signal });
   } catch {                                           // the browser's "Failed to fetch" says nothing to act on
     throw Object.assign(new Error(GONE), { code: "gone" });
+  }
+  if (onDelta && response.ok && response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("The side question stream ended early.");
+      const records = (pending + value).split("\n");
+      pending = records.pop();
+      for (const line of records) {
+        const record = JSON.parse(line);
+        if (typeof record.text === "string") return record;
+        onDelta(record.delta);
+      }
+    }
   }
   return readResponse(response);
 }
@@ -5769,6 +5784,18 @@ async function send(mode = "steer") {
   // A leading space can make a slash command literal. Keep the original input for retries.
   const submitted = input.value, text = submitted.trim();
   if (!text && !view.images.length && !view.files.length) return;
+  if (/^\/btw(?:\s|$)/.test(submitted)) {
+    if (!view.session) { notice("No conversation yet"); return; }
+    if (view.images.length || view.files.length) { notice("Side questions take text only."); return; }
+    const question = text.slice(4).trim();
+    hidePopup();
+    if (!question) { setInput("/btw "); grow(); return; }
+    backlog.at = -1;
+    notice("");
+    setInput("");
+    grow();
+    return sideQuestion(question);
+  }
   // Other surrounding space would list the message twice: the session keeps it trimmed.
   if (text) rememberSent(/^\s+\//.test(submitted) ? submitted.trimEnd() : text);
   backlog.at = -1;
@@ -5964,9 +5991,51 @@ const runShell = async (text) => {
   }
 };
 
-// What typing "/" offers. Each does its thing here, in the page; nothing of it goes to the model.
+async function sideQuestion(text) {
+  const path = at("btw"), id = crypto.randomUUID();
+  let pending = true;
+  const question = el("p", "raw", text), answer = el("div", "side-answer", "Asking…");
+  answer.setAttribute("role", "status");
+  const closed = openDialog((box, done) => {
+    const row = el("div", "row"), close = el("button", "btn", "Close");
+    close.onclick = () => done(null);
+    row.append(close);
+    box.append(el("h2", "", "Side question"), question, answer, row);
+  }, "side-question");
+  const controller = new AbortController();
+  let partial = "", frame = 0;
+  const paint = () => {
+    frame = 0;
+    if (!answer.isConnected) return;
+    answer.classList.add("raw", "say");
+    renderMarkdown(answer, partial);
+  };
+  api(path, { id, text, stream: true }, controller.signal, delta => {
+    partial += delta;
+    if (!frame) frame = requestAnimationFrame(paint);
+  }).then(result => {
+    cancelAnimationFrame(frame);
+    partial = result.text;
+    paint();
+  }, error => {
+    cancelAnimationFrame(frame);
+    answer.textContent = error.message;
+  }).finally(() => { pending = false; });
+  await closed;
+  cancelAnimationFrame(frame);
+  question.remove();
+  answer.remove();
+  if (pending) {
+    controller.abort();
+    api(path, { id, cancel: true }).catch(() => {});
+  }
+}
+
+// Commands handled in the page, not sent as messages in the conversation.
 const COMMANDS = [
   ["/new", "start a new session in this folder", () => clearSession()],
+  ["/btw", "ask about the current context (separate request, tools disabled)",
+    () => { setInput("/btw " + input.value); grow(); input.focus(); }],
   ["/model", "switch the model", () => pickModelAndEffort()],
   ["/effort", "reasoning effort", () => pickEffort($("model"))],
   ["/diff", "what the files changed since your last message", () => showChanges()],
@@ -6063,7 +6132,7 @@ async function suggest() {
                      .map((c) => ({ key: `/${c.name}`, detail: c.description, message: true }))];
     showPopup(items, (item) => {
       hidePopup();
-      if (item.message) {                             // a command that is a message: written out, for its words
+      if (item.message || item.key === "/btw") {      // leave room for the message or side question
         const rest = input.value.slice(input.selectionStart).replace(/^\s+/, "");
         setInput(`${item.key} ${rest}`, item.key.length + 1);
         grow();
