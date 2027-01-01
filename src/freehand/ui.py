@@ -252,6 +252,8 @@ def service_text(cfg: dict[str, Any], kind: str = "") -> str:
         own = str(getattr(providers.get(provider), "api_base", "") or "").rstrip("/")
     except Exception:  # noqa: BLE001  a provider this version does not know
         own = ""
+    if provider == providers.VENICE:
+        return providers.Venice.label
     if provider == providers.MISTRAL_VIBE:
         return "Mistral Vibe"
     if provider == providers.ANTIGRAVITY:
@@ -293,6 +295,8 @@ def plan_text(agent: Agent) -> str:
         key = key_text(env)
         return (f"Anthropic API{via} · {key}" if key else f"Anthropic API · {unnamed}" if unnamed
                 else "Anthropic API · no key: freehand login anthropic")
+    if provider == providers.VENICE:
+        return providers.Venice.label + " · " + (key_text(providers.Venice.api_key_env) or "no key")
     if provider == providers.MISTRAL_VIBE:
         return "Mistral Vibe (ACP)"
     if provider == providers.ANTIGRAVITY:
@@ -3974,6 +3978,8 @@ def warm_models(cfg: dict[str, Any]) -> None:
 
 def _fetch_models(cfg: dict[str, Any]) -> list[str]:
     provider = str(cfg.get("provider") or "openai-responses")
+    if provider == providers.VENICE:
+        return providers.Venice.models()
     if provider == providers.MISTRAL_VIBE:
         from freehand.runtime import vibe
         return vibe.models()

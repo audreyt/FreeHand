@@ -1777,6 +1777,7 @@ class Agent:
         Path(cwd).mkdir(parents=True, exist_ok=True)
         outfile = self.out_path(k)
         env = _shellenv.filter_env(dict(os.environ), self.cfg.get("shell_environment_policy"))
+        env.pop("VENICE_API_KEY", None)  # Provider-only: do not pass it to foreground or background Bash.
         env["FREEHAND_SESSION"] = str(self.h)
         if self.pre_bash_hook:
             blocked = self.pre_bash_hook(cmd)
