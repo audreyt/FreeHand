@@ -1,3 +1,4 @@
+# not Bend: exercise the upstream Python worker with its offline provider.
 """Background Bash uses the same session and model loop, including while the person is typing."""
 from __future__ import annotations
 
@@ -99,7 +100,14 @@ def test_background_wait_accepts_user_message_and_cancel(tmp_path):
     worker.start()
     try:
         wait_until(lambda: any(e.get("text") == "Waiting" for e in export.journal(h)), what="first reply")
-        agent.queue_message("status?")
+        wait_until(lambda: agent._background_waiting, what="worker parked")
+        with agent.hold_background_wait() as held:
+            assert held
+            with agent.hold_background_wait() as nested:
+                assert not nested
+            agent.queue_message("status?")
+            assert agent.model_picker_open and len(srv.requests) == 2
+        assert not agent.model_picker_open
         wait_until(lambda: any(e.get("text") == "Still running" for e in export.journal(h)), what="status reply")
         assert "status?" in json.dumps(srv.requests[-1]["input"])
         agent.cancel()
