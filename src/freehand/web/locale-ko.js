@@ -1,4 +1,10 @@
 export default {
+  "This connection does not support side questions.": "이 연결에서는 곁가지 질문을 지원하지 않습니다.",
+  "Stopped after 2 minutes. The answer may be incomplete.": "2분이 지나 중지했습니다. 답변이 불완전할 수 있습니다.",
+  "The answer was cut off before it finished.": "답변이 끝나기 전에 잘렸습니다.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "모델이 답변하지 않고 도구를 사용하려고 했습니다. 질문을 바꿔 다시 시도하세요.",
+  "No answer was returned.": "답변이 반환되지 않았습니다.",
   "Side question": "별도 질문",
   "Side questions take text only.": "별도 질문에는 텍스트만 입력할 수 있습니다.",
   "ask about the current context (separate request, tools disabled)": "현재 맥락에 관해 질문하기(별도 요청, 도구 비활성화)",

@@ -2728,8 +2728,8 @@ class Interactive:
 
         self.asking = "Side question"
         try:
-            tui.side_answer(clean(text), question.answer, render, style=self.style, input=self.pt_input,
-                            output=self.pt_output, log=self.log)
+            tui.side_answer(clean(text), question.answer, render, lambda: clean(question.note), style=self.style,
+                            input=self.pt_input, output=self.pt_output, log=self.log)
         finally:
             question.cancel()
             self.asking = None

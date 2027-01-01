@@ -2448,9 +2448,10 @@ def wait(label: str, work: Callable[[], Any], *, style: Any, input: Any = None, 
 
 
 def side_answer(question: str, work: Callable[[Callable[[str], None]], str],
-                render: Callable[[str, int], list[Fragments]], *, style: Any, input: Any, output: Any,
-                log: ScreenLog | None) -> None:
-    """Keep the answer out of scrollback while the main turn continues drawing above it."""
+                render: Callable[[str, int], list[Fragments]], after: Callable[[], str], *, style: Any, input: Any,
+                output: Any, log: ScreenLog | None) -> None:
+    """Keep the answer out of scrollback while the main turn continues drawing above it. *after*: why the
+    finished answer is missing or incomplete, if it is."""
     offset = 0
     kb = KeyBindings()
     partial = ""
@@ -2469,15 +2470,18 @@ def side_answer(question: str, work: Callable[[Callable[[str], None]], str],
 
     def body() -> Fragments:
         nonlocal offset, cached, lines
-        width, height = max(10, _columns(app) - 4), max(1, _rows(app) - 7)
+        width = max(10, _columns(app) - 4)
+        ending = [line for part in after().split("\n") for line in textwrap.wrap(part, width)] if done else []
+        height = max(1, _rows(app) - 7 - len(ending))
         current = (partial, width)
-        if current != cached:
-            lines = render(*current) if current[0] else [[("class:dim", "Asking…")]]
+        if current != cached or done and not partial:
+            lines = render(*current) if current[0] else [] if done else [[("class:dim", "Asking…")]]
             cached = current
         offset = max(0, min(offset, len(lines) - height))
         out = [("class:accent", " /btw " + fit(" ".join(question.split()), width - 4))]
         for line in lines[offset:offset + height]:
             out += [("", "\n  "), *line]
+        out += [("class:dim", "\n  " + line) for line in ending]
         return out + [("class:dim", "\n ↑↓ scroll · esc " + ("close" if done else "cancel"))]
 
     @kb.add("up")

@@ -1,4 +1,10 @@
 export default {
+  "This connection does not support side questions.": "Bu bağlantı ara soruları desteklemiyor.",
+  "Stopped after 2 minutes. The answer may be incomplete.": "2 dakika sonra durduruldu. Yanıt eksik olabilir.",
+  "The answer was cut off before it finished.": "Yanıt tamamlanmadan kesildi.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Model yanıt vermek yerine bir araç kullanmaya çalıştı. Soruyu farklı şekilde sormayı deneyin.",
+  "No answer was returned.": "Yanıt alınamadı.",
   "Side question": "Ek soru",
   "Side questions take text only.": "Ek sorular yalnızca metin içerebilir.",
   "ask about the current context (separate request, tools disabled)":

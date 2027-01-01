@@ -1555,7 +1555,7 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             reply = c.side_question(key, text, lambda delta: send(delta=delta))
-            send(text=reply)
+            send(**reply)
         except OSError:
             self.close_connection = True
 
@@ -1768,7 +1768,7 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get("stream") is True:
                     self.stream_side(c, key, text.strip())
                     return None
-                return {"text": c.side_question(key, text.strip())}
+                return c.side_question(key, text.strip())
             if action == "suggestion":
                 return c.suggest(str(data.get("turn") or ""), cancel=data.get("cancel") is True)
             if action == "config":

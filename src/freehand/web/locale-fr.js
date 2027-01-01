@@ -1,4 +1,11 @@
 export default {
+  "This connection does not support side questions.": "Cette connexion ne prend pas en charge les questions annexes.",
+  "Stopped after 2 minutes. The answer may be incomplete.":
+    "Arrêt après 2 minutes. La réponse est peut-être incomplète.",
+  "The answer was cut off before it finished.": "La réponse a été coupée avant la fin.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Le modèle a essayé d’utiliser un outil au lieu de répondre. Essayez de reformuler la question.",
+  "No answer was returned.": "Aucune réponse n’a été renvoyée.",
   "Side question": "Question en aparté",
   "Side questions take text only.": "Les questions en aparté acceptent uniquement du texte.",
   "ask about the current context (separate request, tools disabled)":

@@ -27,7 +27,8 @@ def test_tool_free_side_answer(tmp_path, monkeypatch, provider):
                        "anthropic": (FakeAnthropic, [[text(reply)]])}[provider]
     srv = factory(script)
     try:
-        cfg = {"provider": provider, "api_base": srv.url, "request_extra": {"tools": [{"name": "unwanted"}]},
+        cfg = {"provider": provider, "api_base": srv.url,
+               "request_extra": {"tools": [{"name": "unwanted"}], "provider": {"data_collection": "deny"}},
                "model": "claude-opus-5-5" if provider == "anthropic" else "fake"}
         parent = Agent(tmp_path / "parent")
         parent.cfg.update(cfg)
@@ -42,7 +43,9 @@ def test_tool_free_side_answer(tmp_path, monkeypatch, provider):
         assert "".join(chunks) == reply and len(srv.requests) == 1
         wire = srv.requests[0]
         assert wire["tools"] and "unwanted" not in json.dumps(wire)
-        assert wire["tool_choice"] == ({"type": "none"} if provider == "anthropic" else "none")
+        # a changed tool_choice would make Anthropic bill the cached conversation again
+        assert wire.get("tool_choice") == (None if provider == "anthropic" else "none")
+        assert wire.get("provider") == ({"data_collection": "deny"} if provider == "openai-chat" else None)
         assert all(t in json.dumps(wire) for t in (parent.prompt, "Message 0", "Message 11", "How?"))
         if provider == "anthropic":
             assert "cache_control" in json.dumps(wire["messages"][4])
@@ -57,9 +60,11 @@ def test_no_side_tools_or_agent_backends(tmp_path):
     try:
         parent = Agent(tmp_path / "parent")
         parent.cfg.update(api_base=srv.url, auth="none")
-        assert "Could not" in btw.Question(parent, "Run this").answer()
+        asked = btw.Question(parent, "Run this")
+        assert asked.answer() == "" and asked.note == btw.TOOL_CALL
         parent.cfg["provider"] = "copilot"
-        assert "does not support" in btw.Question(parent, "Run this").answer()
+        asked = btw.Question(parent, "Run this")
+        assert asked.answer() == "" and asked.note == btw.UNSUPPORTED
         assert not marker.exists() and len(srv.requests) == 1
     finally:
         srv.close()
@@ -79,7 +84,7 @@ def test_busy_web_session_stays_unchanged(client, tmp_path):
         c.busy = True
         try:
             assert client.request(path, {"id": "one", "text": "  "})[0] == 400
-            assert client.request(path, {"id": "two", "text": "Why?"}) == (200, {"text": "Side answer"})
+            assert client.request(path, {"id": "two", "text": "Why?"}) == (200, {"text": "Side answer", "note": ""})
             assert c.busy and not c.side
             first, second = srv.requests
             for field in ("model", "tools", "instructions", "prompt_cache_key", "reasoning"):
@@ -258,3 +263,126 @@ def test_browser_renders_stream_before_completion(page, tmp_path, monkeypatch):
         browser_ui.key(page, "Escape")
     finally:
         release.set()
+
+
+def parent_of(tmp_path, srv, provider="openai-responses", **cfg):
+    agent = Agent(tmp_path / "parent")
+    agent.cfg.update(provider=provider, api_base=srv.url, model="fake", auth="none", **cfg)
+    agent.provider = providers.get(provider)
+    agent.items = [agent.provider.user([{"type": "input_text", "text": "Hello"}])]
+    return agent
+
+
+@pytest.mark.parametrize("model,choice", [("anthropic/claude-fable-5-2", None), ("gpt-6.1-sol", "none")])
+def test_claude_behind_a_gateway_keeps_its_cached_conversation(tmp_path, model, choice):
+    srv = FakeChat([{"content": "Yes."}])
+    try:
+        parent = parent_of(tmp_path, srv, "openai-chat")
+        parent.cfg["model"] = model
+        assert btw.Question(parent, "Sure?").answer() == "Yes."
+        assert srv.requests[0].get("tool_choice") == choice
+    finally:
+        srv.close()
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai-chat"])
+def test_claude_is_asked_again_without_tools_if_it_calls_one(tmp_path, monkeypatch, provider):
+    monkeypatch.setattr(Agent, "credentials", lambda self: ("test-key", "api_key"))
+    marker = tmp_path / "should-not-run"
+    command = {"command": f"touch {marker}"}
+    if provider == "anthropic":
+        use = {"type": "tool_use", "id": "t1", "name": "bash", "input": command}
+        srv = FakeAnthropic([[text("Let me check."), use], [text("It is a lock.")]])
+    else:
+        srv = FakeChat([{"content": "Let me check.", "tool_calls": [("bash", command)]}, {"content": "It is a lock."}])
+    try:
+        parent = parent_of(tmp_path, srv, provider)
+        parent.cfg["model"] = "claude-opus-5-5"
+        asked = btw.Question(parent, "Why?")
+        assert asked.answer() == "It is a lock." and not asked.note
+        first, second = srv.requests
+        assert "tool_choice" not in first and "Let me check." not in json.dumps(second)
+        assert len(second["messages"]) == len(first["messages"]) and "Why?" in json.dumps(second["messages"][-1])
+        assert second["tool_choice"] == ({"type": "none"} if provider == "anthropic" else "none")
+        assert not marker.exists()
+    finally:
+        srv.close()
+
+
+def test_the_work_done_so_far_in_this_turn_is_included(tmp_path):
+    """Asked mid-turn: the steps that finished are there, and the reply still being written is not."""
+    writing, release = threading.Event(), threading.Event()
+
+    def second(body):
+        writing.set()
+        release.wait(15)
+        return [say("All done")]
+
+    first = [say("Step one"), call("bash", 1, command="echo half-way-result")]
+    srv = FakeResponses([first, second, [say("Side answer")]])
+    session.save_setting("api_base", srv.url)
+    drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
+    try:
+        drv.send("Do the long task\r")
+        assert writing.wait(10)
+        assert btw.Question(drv.app.agent, "What did you find?").answer() == "Side answer"
+        wire = json.dumps(srv.requests[2]["input"])
+        assert all(part in wire for part in ("Do the long task", "Step one", "half-way-result", "What did you find?"))
+        assert "All done" not in wire
+    finally:
+        release.set()
+        drv.wait_idle()
+        drv.quit()
+        srv.close()
+
+
+@pytest.mark.parametrize("end", ["timeout", "cut off", "disconnected"])
+def test_text_that_arrived_survives_an_early_end(tmp_path, monkeypatch, end):
+    def respond(agent, token, kind):
+        agent._on_stream("response.output_text.delta", {"delta": "The first half"})
+        if end == "timeout":
+            agent._cancel.wait(5)
+            agent._check_cancel()
+        if end == "disconnected":
+            raise providers.StreamInterrupted("gone")
+        return {"status": "incomplete", "output": [say("The first half")]}
+
+    monkeypatch.setattr(Agent, "_send_once", respond)
+    monkeypatch.setattr(btw, "TIMEOUT", 0.2 if end == "timeout" else 30)
+    srv = FakeResponses([])
+    try:
+        asked = btw.Question(parent_of(tmp_path, srv), "Why?")
+        assert asked.answer() == "The first half"
+        assert asked.note == (btw.TIMED_OUT if end == "timeout" else btw.CUT_OFF)
+    finally:
+        srv.close()
+
+
+@pytest.mark.parametrize("status,body,words", [
+    (401, "bad key", "HTTP 401"), (429, "slow down", "limiting requests"), (400, "prompt is too long", "too long")])
+def test_a_failure_says_why(tmp_path, monkeypatch, status, body, words):
+    def respond(agent, token, kind):
+        raise providers.HTTPStatusError(status, json.dumps({"error": {"message": body}}))
+
+    monkeypatch.setattr(Agent, "_send_once", respond)
+    srv = FakeResponses([])
+    try:
+        asked = btw.Question(parent_of(tmp_path, srv), "Why?")
+        assert asked.answer() == "" and words in asked.note
+    finally:
+        srv.close()
+
+
+def test_browser_keeps_partial_text_and_says_why(page):
+    page.eval("view.session = 'example'; setState({id:'example', model:'fake', project:null, busy:true}); "
+              "window.baseApi = api; api = async (path, body, signal, onDelta) => { "
+              "if (!path.startsWith('/api/sessions/example/')) return baseApi(path, body); "
+              "onDelta('Half an '); return {text:'Half an answer', "
+              "note:'The answer was cut off before it finished.'}; }; "
+              "freehandLanguage('en'); setInput('/btw Why?'); grow(); void send()")
+    page.wait_for("$('dialog').open && $('dialog').textContent.includes('Half an answer')")
+    assert "cut off before it finished" in page.eval("$('dialog').textContent")
+    browser_ui.review_screenshots(page, "btw-cut-off")
+    page.eval("freehandLanguage('zh')")
+    page.wait_for("$('dialog').textContent.includes('回答尚未完成就被截断')")
+    browser_ui.key(page, "Escape")

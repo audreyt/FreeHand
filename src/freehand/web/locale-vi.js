@@ -1,4 +1,10 @@
 export default {
+  "This connection does not support side questions.": "Kết nối này không hỗ trợ câu hỏi bên lề.",
+  "Stopped after 2 minutes. The answer may be incomplete.": "Đã dừng sau 2 phút. Câu trả lời có thể chưa đầy đủ.",
+  "The answer was cut off before it finished.": "Câu trả lời bị cắt trước khi hoàn tất.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Mô hình đã cố dùng công cụ thay vì trả lời. Hãy thử diễn đạt lại câu hỏi.",
+  "No answer was returned.": "Không nhận được câu trả lời.",
   "Side question": "Câu hỏi bên lề",
   "Side questions take text only.": "Câu hỏi bên lề chỉ nhận văn bản.",
   "ask about the current context (separate request, tools disabled)":

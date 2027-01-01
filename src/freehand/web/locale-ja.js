@@ -1,4 +1,10 @@
 export default {
+  "This connection does not support side questions.": "この接続では補足の質問を利用できません。",
+  "Stopped after 2 minutes. The answer may be incomplete.": "2 分経過したため停止しました。回答が不完全な可能性があります。",
+  "The answer was cut off before it finished.": "回答が途中で途切れました。",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "モデルが回答せずにツールを使おうとしました。質問の表現を変えてお試しください。",
+  "No answer was returned.": "回答が返されませんでした。",
   "Side question": "ちょっと質問",
   "Side questions take text only.": "質問にはテキストのみ入力できます。",
   "ask about the current context (separate request, tools disabled)": "現在のコンテキストについて質問する（別のリクエスト、ツール無効）",

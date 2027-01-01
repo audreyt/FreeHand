@@ -2,6 +2,11 @@
 (() => {
   // Canonical English keys and Simplified Chinese. Keep the other packs in sync with scripts/web_locales.py.
   const zh = {
+    "This connection does not support side questions.": "此连接不支持顺便提问。",
+    "Stopped after 2 minutes. The answer may be incomplete.": "2 分钟后已停止，回答可能不完整。",
+    "The answer was cut off before it finished.": "回答尚未完成就被截断。",
+    "The model tried to use a tool instead of answering. Try rephrasing the question.": "模型没有回答，而是试图调用工具。请换个问法再试。",
+    "No answer was returned.": "没有返回回答。",
     "Side question": "顺便问一下",
     "Side questions take text only.": "只能输入文字，不能添加附件。",
     "ask about the current context (separate request, tools disabled)": "根据当前上下文提问（单独请求，禁用工具）",

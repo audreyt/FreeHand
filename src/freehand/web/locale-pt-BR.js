@@ -1,4 +1,11 @@
 export default {
+  "This connection does not support side questions.": "Esta conexão não oferece suporte a perguntas paralelas.",
+  "Stopped after 2 minutes. The answer may be incomplete.":
+    "Interrompido após 2 minutos. A resposta pode estar incompleta.",
+  "The answer was cut off before it finished.": "A resposta foi cortada antes de terminar.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "O modelo tentou usar uma ferramenta em vez de responder. Tente reformular a pergunta.",
+  "No answer was returned.": "Nenhuma resposta foi retornada.",
   "Side question": "Pergunta à parte",
   "Side questions take text only.": "Perguntas à parte aceitam apenas texto.",
   "ask about the current context (separate request, tools disabled)":

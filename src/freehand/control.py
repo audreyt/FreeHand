@@ -503,14 +503,15 @@ class Controller:
             except ValueError as exc:
                 raise ControlError(str(exc)) from None
 
-    def side_question(self, key: str, text: str, delta: Callable[[str], None] | None = None) -> str:
+    def side_question(self, key: str, text: str, delta: Callable[[str], None] | None = None) -> dict[str, str]:
         with self.lock:
             if self.closed or self.side:
                 raise ControlError("This conversation is closed or already answering a side question.")
             question = btw.Question(self.agent, text)
             self.side = key, question
         try:
-            return question.answer(delta)  # never hold the main turn's lock across the network
+            reply = question.answer(delta)  # never hold the main turn's lock across the network
+            return {"text": reply, "note": question.note}
         finally:
             with self.lock:
                 if self.side and self.side[1] is question:

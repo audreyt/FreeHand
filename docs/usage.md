@@ -122,9 +122,14 @@ the conversation. Supported connections: Responses, Chat Completions and Anthrop
 
 This sends a separate, potentially billable request to the selected model with the **current model context**,
 including instructions, tool results and images still in that context. Freehand keeps the same prompt prefix,
-tool definitions and available cache keys or breakpoints, but disables tool selection and never runs a tool.
-A cache hit is not guaranteed. A full context can exceed the provider's limit; the side request never compacts
-the main session. Side usage is separate from the session totals.
+tool definitions and available cache keys or breakpoints, turns tool selection off and never runs a tool. For Claude
+models, where turning it off discards the cached conversation, that happens in a second request, sent only if the
+model calls a tool instead of answering. Your `request_extra` fields, such
+as a gateway's routing and data-collection limits, are sent as usual, without those that add tools or replace the
+conversation. A cache hit is not guaranteed. A full context can exceed the provider's limit; the side request never
+compacts the main session.
+
+Side usage is separate from the session totals. An answer that is stopped or cut off keeps what arrived.
 
 Additional folders are saved in your local Freehand settings for the selected project. The `@` picker inserts
 absolute paths for their files. Other projects have their own lists; the working directory and file preview and

@@ -5996,11 +5996,12 @@ async function sideQuestion(text) {
   let pending = true;
   const question = el("p", "raw", text), answer = el("div", "side-answer", "Asking…");
   answer.setAttribute("role", "status");
+  const note = el("p", "side-note");
   const closed = openDialog((box, done) => {
     const row = el("div", "row"), close = el("button", "btn", "Close");
     close.onclick = () => done(null);
     row.append(close);
-    box.append(el("h2", "", "Side question"), question, answer, row);
+    box.append(el("h2", "", "Side question"), question, answer, note, row);
   }, "side-question");
   const controller = new AbortController();
   let partial = "", frame = 0;
@@ -6016,10 +6017,12 @@ async function sideQuestion(text) {
   }).then(result => {
     cancelAnimationFrame(frame);
     partial = result.text;
-    paint();
+    if (partial) paint(); else answer.textContent = "";
+    note.textContent = result.note || "";
   }, error => {
     cancelAnimationFrame(frame);
-    answer.textContent = error.message;
+    if (partial) paint(); else answer.textContent = "";
+    note.textContent = error.message;
   }).finally(() => { pending = false; });
   await closed;
   cancelAnimationFrame(frame);

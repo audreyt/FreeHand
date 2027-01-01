@@ -1,4 +1,9 @@
 export default {
+  "This connection does not support side questions.": "此連線不支援順便提問。",
+  "Stopped after 2 minutes. The answer may be incomplete.": "已在 2 分鐘後停止，回答可能不完整。",
+  "The answer was cut off before it finished.": "回答尚未完成就被截斷。",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.": "模型沒有回答，而是試圖使用工具。請換個問法再試。",
+  "No answer was returned.": "沒有傳回回答。",
   "Side question": "順便問一下",
   "Side questions take text only.": "只接受文字，請先移除附件。",
   "ask about the current context (separate request, tools disabled)": "根據目前的上下文順便提問（另發請求，停用工具）",

@@ -1,4 +1,10 @@
 export default {
+  "This connection does not support side questions.": "Це підключення не підтримує побічних запитань.",
+  "Stopped after 2 minutes. The answer may be incomplete.": "Зупинено через 2 хвилини. Відповідь може бути неповною.",
+  "The answer was cut off before it finished.": "Відповідь обірвалася до завершення.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Замість відповіді модель спробувала скористатися інструментом. Спробуйте перефразувати запитання.",
+  "No answer was returned.": "Відповідь не отримано.",
   "Side question": "Побіжне запитання",
   "Side questions take text only.": "Побіжне запитання може містити лише текст.",
   "ask about the current context (separate request, tools disabled)":

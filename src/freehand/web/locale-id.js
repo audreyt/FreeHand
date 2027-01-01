@@ -1,4 +1,11 @@
 export default {
+  "This connection does not support side questions.": "Koneksi ini tidak mendukung pertanyaan sampingan.",
+  "Stopped after 2 minutes. The answer may be incomplete.":
+    "Dihentikan setelah 2 menit. Jawaban mungkin tidak lengkap.",
+  "The answer was cut off before it finished.": "Jawaban terpotong sebelum selesai.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Model mencoba menggunakan alat, bukan menjawab. Coba ubah kalimat pertanyaannya.",
+  "No answer was returned.": "Tidak ada jawaban yang diterima.",
   "Side question": "Pertanyaan sampingan",
   "Side questions take text only.": "Pertanyaan sampingan hanya menerima teks.",
   "ask about the current context (separate request, tools disabled)":
