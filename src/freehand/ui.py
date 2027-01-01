@@ -85,6 +85,8 @@ COMMAND_GROUPS = [
         "/add-dir": "add a folder to @ file completion",
         "/remove-dir": "remove an additional folder from @ file completion",
         "/suggestions": "turn suggestions for your next message on or off",
+        "/allow-dir": "allow or revoke file access for an additional folder",
+        "/revoke-dir": "revoke file access for a folder in this conversation",
         "/theme": "dark or light colours, or auto (the terminal's)",
         "/vim": "vim keys in the input, or back to the usual ones",
         "/mouse": "turn mouse capture off (the terminal selects) or back on (wheel scrolls, drag copies)",
@@ -102,6 +104,7 @@ DOT, PIPE, BRANCH, CLOSE = "●", " │", " ├─ ", " ╰─ "
 ELBOW = INDENT = " │    "                              # tool output and diffs, under the thread
 FRAMES = tui.SPIN
 FAILED_LINES, FAILED_SHOWN = 8, 3                      # of a failed command's output; failed commands per run
+WAITING_ROWS = 4                                       # messages not read yet, shown above the input
 TAIL_LINES = 4                                         # of a running command's output, under the activity line
 WAIT_NOTE_S = 5.0                                      # seconds without a byte back before "Waiting for …"
 MCP_TIMEOUT_S = 30.0                                   # for a server to list its tools when /mcp asks
@@ -1717,17 +1720,32 @@ class Interactive:
             for line in [] if r.expanded and self.logc is not None else r.live_tail(TAIL_LINES):
                 out += [("class:rule", "\n" + PIPE + "    "),
                         ("class:dim", tui.fit(plain_line(line), max(width - 8, 12)))]
-        for n, text in enumerate(self.queued):
-            first = text.splitlines()[0] if text else ""
-            reply = reply_pairs(text, r.asked)
+        return out + self.waiting_messages(width)
+
+    def waiting_messages(self, width: int) -> tui.Fragments:
+        """What was sent and not read yet, on the band of a sent message and off the command's thread: in small
+        print under the command it passed for a line of its output."""
+        queued = list(self.queued)
+        if not queued:
+            return []
+        out: tui.Fragments = [("", "\n")]
+        shown = queued[-WAITING_ROWS:]                     # the newest is the one ↑ takes back
+        if len(shown) < len(queued):
+            out.append(("class:dim", f"\n   +{len(queued) - len(shown)} earlier"))
+        for text in shown:
+            lines = text.splitlines() or [""]
+            first = lines[0] + (" …" if len(lines) > 1 else "")
+            reply = reply_pairs(text, self.renderer.asked)
             if reply:                  # answers to the model's questions read as what was said, not as the form sent
                 first = " · ".join(a.splitlines()[0] for _, a in reply[0] if a) or reply[1]
-            note = " · at the next step"
-            if n == len(self.queued) - 1 and tui.get_cwidth(first) + len(note) + 26 <= width:   # only where it fits
-                note += " · ↑ takes it back"
-            out += [("class:rule", "\n" + PIPE + "  "), ("class:accent", "↳ "),
-                    ("class:dim", tui.fit(first, max(width - 8 - len(note), 12)) + note)]
-        return out
+            out += [("", "\n"), ("class:band class:accent.bold", " › "),
+                    ("class:band bold", tui.pad(tui.fit(clean(first), width - 5), width - 3))]
+        count = f"{len(queued)} messages wait" if len(queued) > 1 else "Waiting"
+        note = [("class:accent", "\n   ⎿ "), ("", f"{count} for the next step")]
+        hint = " · ↑ takes back the last" if len(queued) > 1 else " · ↑ takes it back"
+        if tui.get_cwidth(note[1][1] + hint) + 6 <= width:
+            note.append(("class:dim", hint))
+        return out + note
 
     @property
     def palette(self) -> dict[str, str]:
@@ -2805,10 +2823,52 @@ class Interactive:
         grid.add_row("Session", short_path(self.dir))
         self.renderer.info(grid)
 
-    def additional_directory(self, arg: str, *, remove: bool) -> None:
+    def additional_directory(self, arg: str, *, remove: bool, access: bool | None = None) -> None:
         project = self.file_project()
         if project is None:
-            self.say("Open a project to manage additional folders.", "dim")
+            if access is None:
+                self.say("Open a project to manage additional folders.", "dim")
+                return
+            if not arg and not access:
+                roots = session.saved_session_file_access(self.dir)
+                if not roots:
+                    self.say("No file access grants for this conversation.", "dim")
+                    return
+                pick = self.select("Revoke file access", [(str(path), "allowed") for path in roots])
+                if not isinstance(pick, int):
+                    return
+                arg = str(roots[pick])
+            raw = arg or self.ask("Allow file access for this conversation", default=str(self.cwd)) or ""
+            if not raw:
+                return
+            try:
+                roots = session.set_session_file_access(self.dir, raw, access)
+            except ValueError as exc:
+                self.say(str(exc), "err")
+                return
+            self.say("File access for this conversation:\n" + "\n".join(map(str, roots)) if roots
+                     else "No file access grants for this conversation.", "dim")
+            return
+        if access is not None:
+            entries = session.additional_folder_entries(project)
+            if not arg:
+                if not entries:
+                    self.say("No additional folders.", "dim")
+                    return
+                pick = self.select("Allow file access", [(entry["path"],
+                                    "allowed" if entry["file_access"] else "not allowed") for entry in entries])
+                if not isinstance(pick, int):
+                    return
+                arg = entries[pick]["path"]
+                if access:
+                    access = not entries[pick]["file_access"]
+            try:
+                entries = session.set_additional_directory_access(project, arg, access)
+            except ValueError as exc:
+                self.say(str(exc), "err")
+                return
+            self.say("File access:\n" + "\n".join(f"{entry['path']} — "
+                     f"{'allowed' if entry['file_access'] else 'not allowed'}" for entry in entries), "dim")
             return
         if not arg:
             paths = session.additional_directories(project)
@@ -2879,8 +2939,10 @@ class Interactive:
                 session.save_setting("next_question", pick == 1)
                 session.apply_conversation_settings(self.agent)
                 self.say("Suggestions: " + choices[pick][0].lower())
-        elif cmd in ("/add-dir", "/remove-dir"):
-            self.additional_directory(arg, remove=cmd == "/remove-dir")
+        elif cmd in ("/add-dir", "/remove-dir", "/allow-dir", "/revoke-dir"):
+            self.additional_directory(arg, remove=cmd == "/remove-dir",
+                                      access=False if cmd == "/revoke-dir" else
+                                      True if cmd == "/allow-dir" else None)
         elif cmd == "/model":
             if not arg:
                 models = self.models()

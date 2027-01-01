@@ -1536,6 +1536,14 @@ class Controller:
 
     IMAGE_FILE_MAX = 20_000_000
 
+    def file_allowed(self, path: Path) -> bool:
+        """Recheck an already-issued HTML preview URL against the person's current grants."""
+        from freehand.server import ApiError, linked_file
+        try:
+            return linked_file(self, str(path)) == path
+        except ApiError:
+            return False
+
     def reply_image(self, raw: str, turn: str) -> tuple[bytes, str]:
         """Freeze only inline images actually requested by the page, not file previews or Markdown examples."""
         from freehand.server import ApiError
