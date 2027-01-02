@@ -16,6 +16,7 @@ not `freehand --version`, to identify an installation.
 | [OSC 7577 program resume #1050](https://github.com/microsoft/FreeHand/pull/1050) | `824b474` | `32e5fee`, `691d5a8`, `e99256e`, `0c886e7` ([Rex configuration](docs/config.md)) |
 | [Public Grok batches](docs/grok-public.md) | isolated Grok ACP dialect | `0dbe92a` |
 | Shared ACP sidecars for `/btw` & suggestions | warm stateless sidecar layered on upstream `#1499` & `#1500` | `d2f0599` |
+| [Claude side questions](docs/claude-agent.md) | [Policy](policy/claude_side/kernel.bend) for `#935` | `4b31004` |
 | [Venice E2EE near-v4](docs/venice-e2ee.md) | isolated provider with attested sealing & receipt gating | `b857c5f` |
 | Session goals & sidecar completion audit | `policy/goals/kernel.bend`, ConnorBaker `48b6bf55b8`, single-call review & suggestion reuse | `671e553`, `2b3684a`, `3ba0b28` |
 
@@ -60,7 +61,20 @@ project data between installations. `anthropic` remains the separate API-key pro
 [Mistral Vibe](docs/mistral-vibe.md) uses a separate `mistral-vibe==3.2.9` environment. Install `vibe-acp` on
 PATH and use `vibe-acp --setup` on each host that needs sign-in.
 
-## Current build — Rex program resume (2027-01-02)
+## Current build — Claude Code side questions (2027-01-02)
+
+- Source `4b3100462162ea32b8eece46d882a50b331e25dd`, tree `9ae626ff2f8682c82fa7da2a9190787c6091302b`.
+  Wheel SHA-256 `3574f7a5253512e264ea376e6e0c729d32b159918753dd3ebecb15825cf7ece9`.
+  All 128 package files verified: 122 from source plus the same six client-only Vibe/ACP files from `a4bc2a86`.
+- Max, Min, Pro, Air, MSI, DGX and Jun now launch `claude-4b31004-3574f7a5` with Claude Agent SDK `0.2.201`.
+  All seven passed dependency, installed-byte, provider, offline goal and 13 transport checks. An offline SDK peer
+  exercised native `/btw`, a cached suggestion, an unchanged transcript and a separate replay after editing on
+  each installed build. A single live subscription was used for development checks, not for the seven-host rollout.
+  No provider settings changed. Existing processes keep their code until relaunched.
+- Roll back on the affected host with `bash ~/.local/share/freehand-fleet/claude-4b31004-3574f7a5/activate.sh rollback`.
+  Each `previous` points to `rex-684e02b-a4bc2a86`. Min verified a wrong-state refusal, rollback and reactivation.
+
+## Previous build — Rex program resume (2027-01-02)
 
 - Source `684e02b91452ccf9c5dd2108703e3c949220504c`, tree `531c59018993390856fff81c761ff82b26c77a81`.
   Wheel SHA-256 `a4bc2a86e5fb107e107024fd34aa1d401a2176d56998f3785acadb1bcb697738`.
