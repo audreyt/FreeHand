@@ -19,8 +19,9 @@ SHA-256, not `freehand --version`, to identify an installation.
 | [Claude side questions](docs/claude-agent.md) | [Policy](policy/claude_side/kernel.bend) for `#935` | `4612ca7` |
 | [Venice E2EE near-v4](docs/venice-e2ee.md) | isolated provider with attested sealing & receipt gating | `cc66d26` |
 | Session goals & sidecar completion audit | `policy/goals/kernel.bend`, ConnorBaker `48b6bf55b8`, single-call review & suggestion reuse | `0bd4edf`, `cef3232`, `3f03f4f` |
+| [Goal timelines](docs/goal-timeline.md) | weighted task trees, per-check receipts & a single final audit | `9da0ce9` |
 
-## Release replay onto 0.2.3 (2027-01-02, not deployed)
+## Release replay onto 0.2.3 (2027-01-02, before timeline rollout)
 
 - Base moved from `aa9bb69` to the v0.2.3 tag. All 34 fleet commits replayed in order without conflicts; no port
   had merged upstream, and every ported pull request head still matches its pin above.
@@ -28,8 +29,8 @@ SHA-256, not `freehand --version`, to identify an installation.
 - Checks (Linux sandbox): `pyflakes` clean; core suite 3,918 passed, 20 skipped, 1 failed
   (`test_install_runs_the_fixed_npm_command_only_when_confirmed`, which also fails there on clean v0.2.2).
   Wheel build passed. Live provider, browser and host checks were skipped.
-- The hosts still run the build below. Its commit hashes, and those in older sections, refer to the previous
-  history, kept at `archive/fleet-0.2.2-9788645`. A wheel for the hosts still needs the six client-only Vibe/ACP files.
+- This replay alone was not deployed. Earlier builds refer to the previous history, preserved at
+  `archive/fleet-0.2.2-9788645`. The rollout below includes the six client-only Vibe/ACP files.
 
 ## Upstream reconciliation notes (2027-01-02)
 
@@ -73,12 +74,29 @@ project data between installations. `anthropic` remains the separate API-key pro
 [Mistral Vibe](docs/mistral-vibe.md) uses a separate `mistral-vibe==3.2.9` environment. Install `vibe-acp` on
 PATH and use `vibe-acp --setup` on each host that needs sign-in.
 
-## Current build — Claude Code side questions (2027-01-02)
+## Current build — goal timelines on 0.2.3 (2027-01-02)
+
+- Source `9da0ce913b426242ccb20cb167d556f0bad1ce62`, tree `b8c7004e0ad1dd18e905eb47d3508877f594711d`.
+  Wheel SHA-256 `e0934fa98f362e327d94cb4a6511182f14063fa168ea61c74807cc673fe8aa6b`.
+  All 138 package files verified: 132 from source plus the same six client-only Vibe/ACP files from `3574f7a5`.
+- Pro: `pyflakes` clean, isolated Python 3.9 runtime import passed, 3,947 core passes, 20 platform or optional
+  dependency skips, 37 selected sandboxed browser passes. The npm confirmation test noted above passed here.
+  The unchanged goal policy and generated module match the AnTT release check (81 laws, 20 rejected mutants,
+  96 native/Wasm/Rust/Python comparison cases). These laws cover the Bend policy, not the Python host.
+- Max, Min, Pro, Air, MSI, DGX and Jun now launch `timeline-9da0ce9-e0934fa9` with Claude Agent SDK `0.2.201`.
+  Each passed dependency, installed-byte, provider, offline `/btw` and suggestion, 13 transport and timeline checks.
+  A partial verdict stopped at 75%, restart rejected stale evidence and a fully cited review finished at 100%.
+  No provider settings changed. Relaunch to pick up the new code; do not edit timeline goals from an old process.
+- Per-host rollback: `bash ~/.local/share/freehand-fleet/timeline-9da0ce9-e0934fa9/activate.sh rollback`.
+  Each `previous` points to `claude-4b31004-3574f7a5`. Min verified wrong-state refusal, rollback and reactivation.
+  Keep the earlier environments: the Vibe and Venice runtimes are linked, not copied.
+
+## Previous build — Claude Code side questions (2027-01-02)
 
 - Source `4b3100462162ea32b8eece46d882a50b331e25dd`, tree `9ae626ff2f8682c82fa7da2a9190787c6091302b`.
   Wheel SHA-256 `3574f7a5253512e264ea376e6e0c729d32b159918753dd3ebecb15825cf7ece9`.
   All 128 package files verified: 122 from source plus the same six client-only Vibe/ACP files from `a4bc2a86`.
-- Max, Min, Pro, Air, MSI, DGX and Jun now launch `claude-4b31004-3574f7a5` with Claude Agent SDK `0.2.201`.
+- Max, Min, Pro, Air, MSI, DGX and Jun launched `claude-4b31004-3574f7a5` with Claude Agent SDK `0.2.201`.
   All seven passed dependency, installed-byte, provider, offline goal and 13 transport checks. An offline SDK peer
   exercised native `/btw`, a cached suggestion, an unchanged transcript and a separate replay after editing on
   each installed build. A single live subscription was used for development checks, not for the seven-host rollout.
