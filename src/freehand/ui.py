@@ -7,6 +7,7 @@ under `⎿`, edits as coloured diffs, and the model's context edits. Interactive
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import difflib
 import hashlib
@@ -2118,6 +2119,7 @@ class Interactive:
         threading.Thread(target=self.follow_output, name="freehand-follow", daemon=True).start()
         stop_updates = threading.Event()
         prev_sigcont = None
+        sigcont_installed = False
         install_sigcont = (
             hasattr(signal, "SIGCONT")
             and threading.current_thread() is threading.main_thread()
@@ -2137,14 +2139,22 @@ class Interactive:
                         prev_sigcont = signal.getsignal(signal.SIGCONT)
 
                         def on_sigcont(signum: int, frame: Any) -> None:
-                            self.program_resume.refresh(nonblocking=True)
+                            # Do not re-enter the prompt's buffered writer from the signal handler.
+                            try:
+                                loop = asyncio.get_running_loop()
+                            except RuntimeError:  # between prompts
+                                self.program_resume.refresh(nonblocking=True)
+                            else:
+                                loop.call_soon_threadsafe(self.program_resume.refresh)
                             if callable(prev_sigcont):
                                 prev_sigcont(signum, frame)
 
-                        signal.signal(signal.SIGCONT, on_sigcont)
+                        if prev_sigcont is not None:  # leave a non-Python signal handler alone
+                            signal.signal(signal.SIGCONT, on_sigcont)
+                            sigcont_installed = True
                     return self.loop(patch_stdout)
                 finally:
-                    if install_sigcont:
+                    if sigcont_installed:
                         signal.signal(signal.SIGCONT, prev_sigcont)
                     self.terminal_theme.close()
         finally:
