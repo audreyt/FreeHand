@@ -3,6 +3,8 @@
 `/goal <objective>` starts an explicit run. The usual `/goal pause`, `/goal resume`, `/goal edit`, `/goal clear`,
 `--derive`, `--tokens` and `--steps` controls still apply. A reply by itself does not end a goal. No goal tools
 are installed for ordinary messages. Single checks use an implicit `root` leaf and take no planning turn.
+A new goal has no step limit unless you set `--steps N`. Resuming keeps any saved ceiling, including the
+former default of 32. `/goal resume --steps unlimited` removes just that limit; any configured session limits still apply.
 
 For a multi-part objective the lead can define checkable tasks, then send updates at milestones. `/goal` shows the
 current tree, checks, progress and next task without a model request. A budget stop, restart or edit never starts

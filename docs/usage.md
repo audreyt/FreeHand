@@ -608,7 +608,12 @@ In a terminal or browser, enter `/goal --steps 8 verify the package and run its 
 `/goal edit <objective>` revises an idle goal without starting it; `/goal clear` removes the saved objective,
 not the conversation or files. Goals don't grant permission to publish, pay or take other actions.
 
-The default is 32 lead steps per start or resume. `--tokens N` limits the lead's cumulative uncached input plus
+New goals have no step limit by default. `--steps N` sets a per-run limit. Resuming preserves any saved limit,
+including the former default of 32; `/goal resume --steps unlimited` removes that limit. Any configured
+session cost and turn limits still apply. Only `/goal` parses options: `Create a goal:` treats everything
+that follows as objective text. Use `/goal --steps 8 <objective>` to set a limit, or `/goal --derive --steps 8 <objective>` to also have the agent define acceptance criteria.
+
+`--tokens N` limits the lead's cumulative uncached input plus
 output; the final billed request can exceed the limit. Worker usage is reported separately and is not capped
 by this budget. Use `--steps unlimited` or `--tokens unlimited` to explicitly remove a goal-specific limit.
 A completion request triggers one tool-free sidecar audit on the configured provider. The audit sees the objective,

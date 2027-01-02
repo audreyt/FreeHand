@@ -2,6 +2,14 @@
   "format": "b2r-mutations-v1",
   "mutations": [
     {
+      "name": "reinstate_implicit_32_steps",
+      "find": "def default_steps() -> Nat:\n  0n",
+      "replace": "def default_steps() -> Nat:\n  32n",
+      "expect": {
+        "law": "no_implicit_step_limit"
+      }
+    },
+    {
       "name": "accept_unreviewed",
       "find": "evidence && (reviewed && defined)",
       "replace": "evidence && defined",

@@ -18,7 +18,7 @@ except ImportError:  # standalone runtime
 HELP = ("/goal <objective> starts work. /goal shows tasks, time and tokens. /goal edit revises the objective. "
         "Use /goal --derive <request> or Create a goal: <request> for agent-defined checks. "
         "/goal pause or Esc stops; /goal resume continues; /goal clear forgets the goal. "
-        "Defaults to 32 steps. Optional: /goal --tokens 50000 --steps 300 <objective> or /goal resume --steps unlimited. "
+        "No default step limit. Use /goal --steps 300 --tokens 50000 <objective> or /goal resume --steps unlimited. "
         "Tokens are cumulative; steps are per run. Existing cost and usage limits apply.")
 USAGE = ("Use /goal [--derive] [--tokens N] [--steps N] <objective> or /goal resume [--tokens N] [--steps N]. "
          "N: positive integer or unlimited.")
@@ -113,7 +113,7 @@ def prepare(arg: str, saved: dict[str, Any]) -> tuple[dict[str, Any], bool]:
             raise ValueError(USAGE)
         if saved.get("status") in RESUMABLE:
             raise ValueError("There is an unfinished goal. Use /goal resume, /goal edit, or /goal clear first.")
-        state = {"objective": rest, "steps": 0, "step_budget": goal_policy.default_steps()}
+        state = {"objective": rest, "steps": 0, "step_budget": goal_policy.default_steps() or None}
         if derive:
             state["deriving"] = True
     state.update(options)

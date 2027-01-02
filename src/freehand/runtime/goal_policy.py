@@ -206,7 +206,7 @@ def _f5(p0, p1, p2):
 
 
 def _f6():
-    return 32
+    return 0
 
 
 def _f7(p0, p1, p2, p3):
@@ -1305,4 +1305,4 @@ for _name, _function in FUNCTIONS.items():
             and not _keyword.iskeyword(_name) and _name not in _b.globals()):
         _b.globals()[_name] = _function
 
-_POOL_BUILD = "9453cfa6aca3cdc0af7f2d098bf97897366a67c8c5496b9bd1deb9f273973bd1"
+_POOL_BUILD = "069f7dce710ef223b2759397d1a07fbe69c1f4179bda38a0e5746bb664ea0078"

@@ -15,8 +15,8 @@ law undefined_blocks_completion:
   {K.can_complete(evidence, seen, False{}) == False{} : Bool}
 law verified_can_complete:
   {K.can_complete(True{}, True{}, True{}) == True{} : Bool}
-law default_is_bounded:
-  {K.default_steps() == 32n : Nat}
+law no_implicit_step_limit:
+  {K.default_steps() == 0n : Nat}
 
 law review_accept:
   {K.review_pass(True{}, True{}, True{}, True{}) == True{} : Bool}

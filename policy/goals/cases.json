@@ -74,7 +74,7 @@
   {
     "fn": "default_steps",
     "args": [],
-    "expected": 32
+    "expected": 0
   },
   {
     "fn": "review_pass",

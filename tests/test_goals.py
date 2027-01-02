@@ -51,7 +51,7 @@ def test_goal_tools_continuation_final_report_and_return_to_normal(tmp_path, srv
     state = json.loads(tools[0]["output"])
     assert state["objective"] == "write and test" and state["status"] == "active"
     assert state["tokens_used"] == 301 and "worker_scope" not in state
-    assert not state.get("token_budget") and state["step_budget"] == 32
+    assert not state.get("token_budget") and state["step_budget"] is None
     assert json.loads(tools[-1]["output"])["status"] == "complete"
     assert a.read_goal()["tokens_used"] == 760
     assert a.read_goal()["status"] == "complete" and a.read_goal()["steps"] == 5
@@ -148,10 +148,11 @@ def test_token_budget_counts_uncached_input_and_output_across_resumes(tmp_path, 
 
 
 @pytest.mark.parametrize("cfg, count", [({"max_turns": 2}, 2), ({"max_cost_usd": 0.001}, 1)])
-def test_session_limits_are_never_overridden(tmp_path, srv, cfg, count):
+@pytest.mark.parametrize("option", ["", "--steps unlimited "])
+def test_session_limits_are_never_overridden(tmp_path, srv, cfg, count, option):
     srv.script = [[say("First")], [say("Second")], [say("Should not run")]]
     a = start(tmp_path, srv, **cfg)
-    status, note = a.submit("/goal --steps unlimited test", goal="--steps unlimited test")
+    status, note = a.submit("/goal " + option + "test", goal=option + "test")
     assert status.startswith("stopped_max_") and a.read_goal()["status"] == "paused"
     assert len(srv.requests) == count and note.count("Goal paused") == 1
 
@@ -463,7 +464,7 @@ def test_repl_plain_create_directive_is_not_inferred_or_expanded(tmp_path, isola
             assert not drv.app.agent.read_goal()
         drv.turn("Create a goal: --steps 1 verify files")
         state = drv.app.agent.read_goal()
-        assert state["status"] == "complete" and state["step_budget"] == 32
+        assert state["status"] == "complete" and state["step_budget"] is None
         assert "verify files" in state["objective"] and state["criteria"]
     finally:
         drv.quit()

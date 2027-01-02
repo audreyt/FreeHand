@@ -87,3 +87,32 @@ def test_web_reuses_review_for_repeated_requests(tmp_path):
         client.request(base+'/message',{'text':'/goal edit Revised'}); assert c.suggest(turn)['status']=='stale'
         assert len(srv.requests)==3
     finally: client.close();srv.close()
+
+
+@pytest.mark.parametrize('explicit', [False, True])
+def test_default_passes_step_32_while_explicit_limit_survives_restart(tmp_path, explicit):
+    """Do real work on step 33 and require the sidecar to see that particular observation."""
+    calls = [[call('bash', n, command=f'printf {n}')] for n in range(1, 33)]
+    srv = FakeResponses(calls + [[call('bash', 33, command='echo done > verified')],
+                                 [call('update_goal', 34, status='complete', reason='Checked exit', receipts=['t033_c1'])],
+                                 verdict(cites=('t033_c1',)), [say('Done')]])
+    try:
+        a = Agent(make_session(tmp_path, srv.url, max_turns=None))
+        a.start()
+        goal = '--steps 32 Verify' if explicit else 'Verify'
+        result = a.submit(goal, goal=goal)
+        marker = tmp_path / 'work' / 'verified'
+        if explicit:
+            assert result[0] == 'stopped_goal_limit' and len(srv.requests) == 32 and not marker.exists()
+            a = Agent(a.h)
+            a.start()
+            assert a.read_goal()['step_budget'] == 32
+            result = a.submit('resume', goal='resume --steps unlimited')
+        assert result == ('replied', 'Done')
+        assert marker.read_text() == 'done\n'
+        assert a.read_goal()['step_budget'] is None and a.read_goal()['steps'] == 35
+        assert a.read_goal()['status'] == 'complete' and len(srv.requests) == 36
+        review = json.loads(srv.requests[34]['input'][0]['content'][0]['text'])
+        assert set(review['observations']) == {'t033_c1'}
+    finally:
+        srv.close()
