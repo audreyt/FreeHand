@@ -775,6 +775,8 @@ class ACPClient:
         self.mcp: FreehandMCPServer | None = None
         self.edited = False
         self.expected: dict[str, str] = {}
+        self.supports_close = False
+        self.ephemeral_closed = False
 
     label = "Antigravity"
     prefix = ""
@@ -795,8 +797,9 @@ class ACPClient:
     def error(self, err):
         return _error_status(err)
 
-    def prepare(self, params, prompt, tools):
-        params["_meta"] = {"antigravity": {"systemPrompt": {"append": FREEHAND_ROUTING_HEADER + "\n\n" + prompt}}}
+    def prepare(self, params, prompt, tools, *, ephemeral: bool = False):
+        text = FREEHAND_ROUTING_HEADER + "\n\n" + prompt if acp_binding.route_tools(ephemeral, bool(tools)) else prompt
+        params["_meta"] = {"antigravity": {"systemPrompt": {"append": text}}}
 
     def models(self, sess):
         return _extract_models(sess)
@@ -868,6 +871,18 @@ class ACPClient:
         if self.session_id and not self._closed:
             self._write({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session_id}})
             self.loop.create_task(self._drain())
+
+    async def close_session(self) -> bool:
+        sid, self.session_id = self.session_id, None
+        self.expected = {}
+        self.prefix = ""
+        if not sid or not self.supports_close or self._closed or self.proc is None or self.proc.returncode is not None:
+            return False
+        try:
+            await self.request("session/close", {"sessionId": sid}, timeout=5.0)
+            return True
+        except Problem:
+            return False
 
     async def _handle_server_request(self, msg: dict) -> None:
         mid = msg["id"]
@@ -972,6 +987,8 @@ async def configure_model(acp: ACPClient, session_result: dict, requested_model:
         choices = [row["value"] for row in option.get("options", [])]
         if key == "thought_level" and value == "max" and choices:
             value = choices[-1]
+        elif key == "thought_level" and value == "lowest":
+            value = next((lvl for lvl in EFFORT_ORDER if lvl in choices), choices[0] if choices else None)
         needed = key == "model" or (key in controls and bool(value))
         action = turn.plan(needed, value in choices, option.get("currentValue") == value)
         if action == 2:
@@ -989,6 +1006,8 @@ async def configure_model(acp: ACPClient, session_result: dict, requested_model:
 
 async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_model: str,
                 items: list[dict] | None = None, control: _Control | None = None):
+    ephemeral = bool(request.get("ephemeral"))
+    acp.ephemeral_closed = False
     if control is not None:
         control.acp = acp
         control.in_query = True
@@ -1186,22 +1205,28 @@ async def query(acp: ACPClient, request: dict, mcp: FreehandMCPServer, resolved_
         outcome = turn.settle(stable, valid and not active_prompts, limited, interrupted)
         if outcome == 3:
             await retire_prompts()
+            if ephemeral:
+                acp.ephemeral_closed = await acp.close_session()
             if control is not None:
                 control.interrupted.clear()
             emit(interrupted=True)
             return request, INTERRUPTED
         if agy_policy.refusal(mcp.antigravity, refused, single, stable):
+            if ephemeral:
+                acp.ephemeral_closed = await acp.close_session()
             emit(result={**tracker.response({}, resolved_model), "refusal": {"type": "refusal"},
                          "stop_reason": "refusal"})
             return None, None
         if outcome not in (1, 2):
             raise Problem("ACP returned an unfinished turn; not retried.", status=422)
-        if not text and outcome == 1:
+        if not text and outcome == 1 and not ephemeral:
             raise Problem("ACP ended without an answer. Check the provider login and usage.", status=422)
         output = {"role": "assistant", "content": text}
         response = tracker.response(output, resolved_model)
         if outcome == 2:
             response.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+        if ephemeral:
+            acp.ephemeral_closed = await acp.close_session()
         emit(result=response)
         return request, output
     finally:
@@ -1225,7 +1250,10 @@ async def run(request: dict, control: _Control | None = None, dialect=None) -> N
             control.interrupted.clear()
             emit(interrupted=True)
             return
+        ephemeral = bool(request.get("ephemeral"))
         tool_specs = request.get("tools") or []
+        if not acp_binding.admit_ephemeral(ephemeral, bool(tool_specs)):
+            raise Problem("Ephemeral ACP requests cannot register tools.", status=400)
         mcp = server(loop, tool_specs, control=control)
         if tool_specs:
             mcp.start()
@@ -1239,46 +1267,82 @@ async def run(request: dict, control: _Control | None = None, dialect=None) -> N
                     "clientInfo": {"name": "freehand", "version": "0.1.6"},
                 }, timeout=30.0)
                 acp.check_initialize(initialized)
-                mcp_servers = (
-                    [{
-                        "type": "http",
-                        "name": "freehand",
-                        "url": mcp.url,
-                        "headers": [{"name": "Authorization", "value": f"Bearer {mcp.token}"}],
-                    }]
-                    if tool_specs else []
-                )
-                session_params: dict = {"cwd": cwd, "mcpServers": mcp_servers}
-                if request.get("operation") != "models":
-                    acp.prepare(session_params, str(request.get("prompt") or ""), tool_specs)
-                sess = await acp.request("session/new", session_params, timeout=45.0)
-                acp.session_id = sess.get("sessionId")
-                if not acp.session_id:
-                    raise Problem("ACP server did not return a sessionId.", status=502)
+                caps = initialized.get("agentCapabilities") if isinstance(initialized, dict) else None
+                scaps = (caps.get("sessionCapabilities") or caps.get("session_capabilities")
+                         if isinstance(caps, dict) else None)
+                acp.supports_close = isinstance(scaps, dict) and "close" in scaps
 
-                if request.get("operation") == "models":
-                    emit(result=acp.models(sess))
-                    return
-
-                resolved_model = await acp.configure(sess, request)
-                items = None
                 while request:
-                    previous, output = await query(acp, request, mcp, resolved_model, items, control=control)
-                    if output is None:
-                        request = previous
+                    if control and control.interrupted.is_set():
+                        control.interrupted.clear()
+                        emit(interrupted=True)
+                        return
+                    ephemeral = bool(request.get("ephemeral"))
+                    tool_specs = request.get("tools") or []
+                    if not acp_binding.admit_ephemeral(ephemeral, bool(tool_specs)):
+                        raise Problem("Ephemeral ACP requests cannot register tools.", status=400)
+                    mcp_servers = (
+                        [{
+                            "type": "http",
+                            "name": "freehand",
+                            "url": mcp.url,
+                            "headers": [{"name": "Authorization", "value": f"Bearer {mcp.token}"}],
+                        }]
+                        if tool_specs else []
+                    )
+                    session_params: dict = {"cwd": cwd, "mcpServers": mcp_servers}
+                    if request.get("operation") != "models":
+                        acp.prepare(session_params, str(request.get("prompt") or ""), tool_specs,
+                                    ephemeral=ephemeral)
+                    sess = await acp.request("session/new", session_params, timeout=45.0)
+                    acp.session_id = sess.get("sessionId")
+                    if not acp.session_id:
+                        raise Problem("ACP server did not return a sessionId.", status=502)
+
+                    if request.get("operation") == "models":
+                        emit(result=acp.models(sess))
+                        return
+
+                    resolved_model = await acp.configure(sess, request)
+                    if ephemeral:
+                        _, output = await query(acp, request, mcp, resolved_model, None, control=control)
+                        closed_ok = acp.ephemeral_closed or await acp.close_session()
+                        clean = (
+                            output is not None
+                            and closed_ok
+                            and not acp.edited
+                            and not acp._closed
+                            and acp.proc is not None
+                            and acp.proc.returncode is None
+                        )
+                        request = await read()
+                        if request is None:
+                            return
+                        next_ephemeral = bool(request.get("ephemeral"))
+                        next_has_tools = bool(request.get("tools") or [])
+                        if acp_binding.keep_sidecar(True, next_ephemeral, clean, next_has_tools):
+                            continue
                         break
-                    request = await read()
-                    # A prompt that missed the cancellation deadline can still write to its session.
-                    if turn.boundary(True, acp.edited, False, False) == 1:
-                        break
-                    if output is INTERRUPTED:
-                        items = interrupted_suffix(previous, request)
-                        if not items:
+
+                    items = None
+                    while request:
+                        previous, output = await query(acp, request, mcp, resolved_model, items, control=control)
+                        if output is None:
+                            request = previous
                             break
-                        continue
-                    items = suffix(previous, output, request)
-                    if not items or any(row.get("role") != "user" for row in items):
-                        break
+                        request = await read()
+                        # A prompt that missed the cancellation deadline can still write to its session.
+                        if turn.boundary(True, acp.edited, False, False) == 1:
+                            break
+                        if output is INTERRUPTED:
+                            items = interrupted_suffix(previous, request)
+                            if not items:
+                                break
+                            continue
+                        items = suffix(previous, output, request)
+                        if not items or any(row.get("role") != "user" for row in items):
+                            break
+                    break
             finally:
                 if control is not None:
                     control.acp = None

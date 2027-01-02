@@ -40,7 +40,9 @@ class _Anthropic(providers.Anthropic):
         return {**params, "tool_choice": {"type": "none"}} if agent.cfg["request_extra"].get("tool_choice") else params
 
 
-PROVIDERS = {providers.RESPONSES: _Responses, providers.CHAT: providers.Chat, providers.ANTHROPIC: _Anthropic}
+ACP_PROVIDERS = {providers.ANTIGRAVITY: providers.Antigravity, providers.MISTRAL_VIBE: providers.MistralVibe}
+PROVIDERS = {providers.RESPONSES: _Responses, providers.CHAT: providers.Chat, providers.ANTHROPIC: _Anthropic,
+             **ACP_PROVIDERS}
 
 
 class Question:
@@ -78,19 +80,30 @@ class Question:
         extra = {k: v for k, v in (self.cfg.get("request_extra") or {}).items() if k not in NOT_SENT}
         return extra if "claude" in str(self.cfg.get("model")).lower() else {**extra, "tool_choice": "none"}
 
-    def prepare(self, agent: Agent, instruction: str) -> SummaryRequest:
+    def prepare(self, agent: Agent, instruction: str, *, bridge: Any = None) -> SummaryRequest:
         """Put the conversation's own request on a disposable agent, never on the live one, with *instruction* and the
         question after it."""
         provider = self.cfg.get("provider") or providers.RESPONSES
+        is_acp = provider in ACP_PROVIDERS
         agent.cfg.update(self.cfg)
-        agent.cfg.update(workdir=str(agent.h.parent), stream=True, stream_idle_timeout_ms=TIMEOUT * 1000,
-                         request_extra=self.extra())
-        if agent.cfg.get("reasoning_effort") == "persistent":  # no autonomous clock on a side question
-            agent.cfg["reasoning_effort"] = "low"
-        agent.provider = PROVIDERS[provider]()
+        if is_acp:
+            agent.cfg.update(workdir=str(agent.h.parent), stream=True, stream_idle_timeout_ms=TIMEOUT * 1000,
+                             api_key_env=self.cfg.get("api_key_env"), request_extra={}, max_output_tokens=None)
+            if agent.cfg.get("reasoning_effort") == "persistent":  # no autonomous clock on a side question
+                agent.cfg["reasoning_effort"] = "lowest"
+            agent._ephemeral = True
+            agent.provider = ACP_PROVIDERS[provider](bridge=bridge)
+        else:
+            agent.cfg.update(workdir=str(agent.h.parent), stream=True, stream_idle_timeout_ms=TIMEOUT * 1000,
+                             request_extra=self.extra())
+            if agent.cfg.get("reasoning_effort") == "persistent":  # no autonomous clock on a side question
+                agent.cfg["reasoning_effort"] = "low"
+            agent.provider = PROVIDERS[provider]()
         agent.meta["session_id"] = self.session_id
         request = agent._summary_request = SummaryRequest(agent)
-        request.prompt, request.tools, request.request_ends = self.prompt, self.tools, self.request_ends
+        request.prompt = self.prompt
+        request.tools = [] if is_acp else self.tools
+        request.request_ends = self.request_ends
         request.items = imagefiles.outgoing(self, provider)
         agent.provider.pair_calls(request.items, "[still pending in the main conversation]")
         request.items.append(agent.provider.user([{"type": "input_text", "text": instruction + self.text}]))
@@ -125,7 +138,7 @@ class Question:
                     agent._check_cancel()
                     response = agent._send_once(token, kind)
                     _, calls, reply = agent.provider.digest(response, False)
-                    if calls and "tool_choice" not in request.cfg["request_extra"]:
+                    if calls and provider not in ACP_PROVIDERS and "tool_choice" not in request.cfg["request_extra"]:
                         # What came before the call announced it ("Let me check…"); it was not the answer.
                         shown.clear()
                         request.cfg["request_extra"] = {**request.cfg["request_extra"], "tool_choice": "none"}
@@ -149,6 +162,10 @@ class Question:
             self.note = CUT_OFF if shown else f"The side question failed ({type(exc).__name__})."
         finally:
             timer.cancel()
+            if self.agent is not None:
+                close = getattr(self.agent.provider, "close", None)
+                if close is not None:
+                    close()
             self.agent = None
         if self.stopped.is_set():
             self.note = TIMED_OUT if self.expired else CUT_OFF

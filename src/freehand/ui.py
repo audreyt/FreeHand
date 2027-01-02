@@ -2081,6 +2081,7 @@ class Interactive:
                     self.terminal_theme.close()
         finally:
             stop_updates.set()
+            self.suggestions.close()
             self.status_cmd.close()
             if self.log is not None:
                 # prompt_toolkit turns line wrapping off while it draws and back on only in a "done" frame, which

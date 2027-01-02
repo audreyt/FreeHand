@@ -15,3 +15,15 @@ def fresh(scoped: Bool, issued: Bool, unused: Bool) -> Bool:
 
 def rebuild(edited: Bool, timed_out: Bool) -> Bool:
   edited || timed_out
+
+# A stateless sidecar request never registers MCP tools.
+def admit_ephemeral(ephemeral: Bool, has_tools: Bool) -> Bool:
+  Bool.not(ephemeral && has_tools)
+
+# Reuse the warm ACP process only for another clean, tool-free sidecar session.
+def keep_sidecar(ephemeral: Bool, next_ephemeral: Bool, clean: Bool, next_has_tools: Bool) -> Bool:
+  ephemeral && (next_ephemeral && (clean && Bool.not(next_has_tools)))
+
+# Only stateful sessions with declared Freehand tools get MCP routing instructions.
+def route_tools(ephemeral: Bool, has_tools: Bool) -> Bool:
+  Bool.not(ephemeral) && has_tools

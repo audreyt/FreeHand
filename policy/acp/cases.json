@@ -262,5 +262,229 @@
       false
     ],
     "expected": false
+  },
+  {
+    "fn": "admit_ephemeral",
+    "args": [
+      false,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "admit_ephemeral",
+    "args": [
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "admit_ephemeral",
+    "args": [
+      true,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "admit_ephemeral",
+    "args": [
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      false,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      false,
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      false,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      false,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "keep_sidecar",
+    "args": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "route_tools",
+    "args": [
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "route_tools",
+    "args": [
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "route_tools",
+    "args": [
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "route_tools",
+    "args": [
+      true,
+      true
+    ],
+    "expected": false
   }
 ]

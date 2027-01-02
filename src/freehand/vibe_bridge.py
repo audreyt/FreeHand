@@ -74,10 +74,15 @@ class Client(acp.ACPClient):
             return status, 'Sign in to Mistral Vibe with `vibe-acp --setup`, then retry.'
         return status, 'Mistral Vibe ACP rejected the request. Check the Vibe CLI and selected model.'
 
-    def prepare(self, params, prompt, tools):
-        self.prefix = ('Use only Freehand MCP tools. In run_typescript use async function main() { return await tools.mcp_freehand.<name>(args); } '
-                       'Never use native tools. Available Freehand names: ' + ', '.join(sorted(self.allowed_tools))
-                       + '.\n' + prompt)
+    def prepare(self, params, prompt, tools, *, ephemeral: bool = False):
+        if acp_binding.route_tools(ephemeral, bool(tools)):
+            self.prefix = (
+                'Use only Freehand MCP tools. In run_typescript use async function main() '
+                '{ return await tools.mcp_freehand.<name>(args); } Never use native tools. '
+                'Available Freehand names: ' + ', '.join(sorted(self.allowed_tools)) + '.\n' + prompt
+            )
+        else:
+            self.prefix = prompt
 
     def models(self, sess):
         rows = acp._controls(sess).get('model', {}).get('options', [])
@@ -95,9 +100,12 @@ class Client(acp.ACPClient):
         effort = request.get('effort')
         for key, value in [('model', model), ('thinking', 'off' if effort == 'none' else effort)]:
             option = controls.get(key, {})
-            if key == 'thinking' and (not value or not option.get('options')):
-                continue
             choices = [row['value'] for row in option.get('options', [])]
+            if key == 'thinking' and value == 'lowest':
+                value = next((lvl for lvl in ('off', 'none', 'low', 'medium', 'high') if lvl in choices),
+                             choices[0] if choices else None)
+            if key == 'thinking' and (not value or not choices):
+                continue
             action = acp.turn.plan(True, bool(value) and value in choices, option.get('currentValue') == value)
             if action == 2:
                 raise acp.Problem(f'Unsupported Vibe {key}; check `freehand models --provider mistral-vibe`.', status=422)

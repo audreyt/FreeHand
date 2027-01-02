@@ -1008,7 +1008,7 @@ class Hub:
         c.emit({"type": "deleted"})                     # a page open on it elsewhere moves on, and says why
         c.closed = True
         c.cancel_side()
-        c.suggestions.cancel()
+        c.suggestions.close()
         with self.lock:
             self.controllers.pop(sid, None)
 
@@ -1876,7 +1876,7 @@ def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
         for controller in list(hub.controllers.values()):
             controller.closed = True
             controller.cancel_side()
-            controller.suggestions.cancel()
+            controller.suggestions.close()
         if hub.search_index.worker:
             hub.search_index.worker.join()
         hub.workbench.close()

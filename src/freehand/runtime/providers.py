@@ -1990,8 +1990,8 @@ class ACPChat(Chat):
 
     api_key_env = None
 
-    def __init__(self) -> None:
-        self.bridge = None
+    def __init__(self, bridge: Any = None) -> None:
+        self.bridge = bridge
 
     def close(self) -> None:
         if self.bridge is not None:
@@ -2010,8 +2010,11 @@ class ACPChat(Chat):
             raise HTTPStatusError(400, adapter.CONFIG_ERROR)
         if self.bridge is None:
             self.bridge = adapter.Bridge()
+        ephemeral = bool(getattr(agent, "_ephemeral", False))
         body = {"model": cfg["model"], "prompt": agent.prompt, "items": imagefiles.outgoing(agent, self.name),
-                "tools": agent.tools, "effort": cfg.get("reasoning_effort")}
+                "tools": [] if ephemeral else agent.tools, "effort": cfg.get("reasoning_effort")}
+        if ephemeral:
+            body["ephemeral"] = True
         if cfg.get("max_output_tokens"):
             body["max_output_tokens"] = cfg["max_output_tokens"]
         # An append-only history edit can look exactly like user steering to the ACP adapter.
