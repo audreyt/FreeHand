@@ -1993,9 +1993,24 @@ class ClaudeAgent(Chat):
     def __init__(self) -> None:
         self.bridge = None
 
+    pending_note: str | None = None
+
+    def add_note(self, agent: Any, text: str) -> None:
+        # The final status line is already in Freehand's transcript, but not yet on the live SDK client.
+        self.pending_note = text
+        super().add_note(agent, text)
+
     def close(self) -> None:
         if self.bridge is not None:
             self.bridge.close()
+
+    def sdk_body(self, agent: Any) -> dict[str, Any]:
+        cfg = agent.cfg
+        body = {"model": cfg["model"], "prompt": agent.prompt, "items": imagefiles.outgoing(agent, self.name),
+                "tools": agent.tools, "effort": cfg.get("reasoning_effort")}
+        if cfg.get("max_output_tokens"):
+            body["max_output_tokens"] = cfg["max_output_tokens"]
+        return body
 
     def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
         try:
@@ -2008,10 +2023,8 @@ class ClaudeAgent(Chat):
             raise HTTPStatusError(400, claude.CONFIG_ERROR)
         if self.bridge is None:
             self.bridge = claude.Bridge()
-        body = {"model": cfg["model"], "prompt": agent.prompt, "items": imagefiles.outgoing(agent, self.name),
-                "tools": agent.tools, "effort": cfg.get("reasoning_effort")}
-        if cfg.get("max_output_tokens"):
-            body["max_output_tokens"] = cfg["max_output_tokens"]
+        self.pending_note = None
+        body = self.sdk_body(agent)
         agent.sending(body, "items")
         agent._last_transport = "claude-agent-sdk"
         # The bridge polls _check_cancel and can interrupt the SDK without closing its session.

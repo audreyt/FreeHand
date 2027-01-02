@@ -37,3 +37,21 @@ accepts a user prompt rather than a Messages array, so previous text messages ar
 replay. This is not equivalent to native message history. Inline PNG, JPEG, WebP and GIF images are sent as
 SDK image blocks. Remote image URLs are rejected. Freehand still saves its own
 session history and traces. The SDK may add its own instructions or manage context separately.
+
+## Side questions and next-message suggestions
+
+Use `/btw QUESTION` in the terminal or web conversation, even while the main turn is running. No API key is
+needed. When the live SDK session matches the conversation, Freehand sends Claude Code a native `side_question`
+control request. Claude answers from that session without tools. The answer arrives in one piece. Esc cancels just
+that question. Neither the question nor the answer goes into the main conversation.
+
+A restored conversation, an edit, or a worker that is no longer available may leave no matching live session.
+For an explicit `/btw` only, Freehand can then replay a snapshot in a separate, temporary SDK worker with no
+built-in or MCP tools. That answer streams. Replay may use the full context against your subscription. Freehand
+never retries a dispatched native question as a replay.
+
+[Next-message suggestions](config.md#optional-next-message-suggestions) are off by default. They use only a
+matching live session with a recent cached request, never a replay. The native response does not include usage,
+so Freehand checks the change in Claude Code's rounded cache-read totals. It skips suggestions if those totals
+are unavailable before the request. A miss or missing evidence afterwards stops further suggestions for those
+settings. Both features can consume subscription usage outside Freehand's main conversation totals.
