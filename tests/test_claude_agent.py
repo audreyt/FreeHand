@@ -461,6 +461,50 @@ def test_client_uses_verbatim_prompts(monkeypatch):
     asyncio.run(worker.run({"operation": "models", "tools": agent.tool_specs()}))
 
 
+def test_discovery_alone_reads_user_settings(monkeypatch, capsys):
+    """Claude Code lists a chosen model (Mythos) only from the user's settings; a turn must not load them."""
+    seen = []
+
+    class Client:
+        def __init__(self, options):
+            seen.append(options.setting_sources)
+            self.user = options.setting_sources == ["user"]
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get_server_info(self):
+            rows = [{"value": "fable", "resolvedModel": "claude-fable-5-2", "supportedEffortLevels": ["high"]}]
+            if self.user:
+                rows.append({"value": "claude-mythos-5-2", "resolvedModel": "claude-mythos-5-2",
+                             "supportedEffortLevels": ["high", "max"]})
+            return {"account": {"subscriptionType": "Claude Max", "apiProvider": "firstParty"}, "models": rows}
+
+    async def stop(sdk, client, request, *args, **kwargs):
+        return None, None
+
+    sdk = NS(ClaudeSDKClient=Client, ClaudeAgentOptions=NS, HookMatcher=NS, CLIConnectionError=ConnectionError,
+             SdkMcpTool=lambda name, *args: NS(name=name), create_sdk_mcp_server=lambda **kwargs: NS())
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", sdk)
+    monkeypatch.setattr(worker.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: NS(stdout="2.1.354 (Claude Code)"))
+    monkeypatch.setattr(worker, "query", stop)
+    asyncio.run(worker.run({"operation": "models", "tools": []}))
+    listed = [row["slug"] for row in json.loads(capsys.readouterr().out.splitlines()[-1])["result"]]
+    assert listed == ["claude-fable-5-2", "claude-mythos-5-2"]
+    asyncio.run(worker.run({"operation": "respond", "tools": []}))
+    assert seen == [["user"], []]
+
+
+def test_mythos_is_priced_and_sized_as_fable():
+    assert agent.PRICING["claude-mythos-5-2"] == agent.PRICING["claude-fable-5-2"]
+    assert session.CONTEXT_WINDOWS["claude-mythos-5-2"] == session.CONTEXT_WINDOWS["claude-fable-5-2"]
+    assert ui.standard_prices(["claude-mythos-5-2"]) == {"claude-mythos-5-2": ["$8", "$0.2", "$10", "$40"]}
+
+
 @pytest.mark.parametrize("version", ["2.1.247 (Claude Code)", "unknown"])
 def test_require_cli_with_verbatim_prompts(monkeypatch, version):
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: NS(stdout=version))

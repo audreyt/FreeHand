@@ -19,14 +19,17 @@ freehand --provider claude-agent --model opus
 The terminal `/login` menu can also verify and select Claude Code. Freehand never asks for a Claude token.
 `check` sends a short task and executes a shell tool in a temporary directory. It consumes subscription usage.
 `/model` lists the models Claude Code reports. You can also specify an exact model ID. The available models and
-reasoning levels depend on Claude Code and your plan. Log out with `claude auth logout`.
+reasoning levels depend on Claude Code and your plan. Claude Code lists some models only once you have chosen them,
+such as Claude Mythos for organizations approved for it: run `/model claude-mythos-5-2` in Claude Code, and the
+model joins this list. Being listed is not proof of access; `freehand check` tells. Log out with `claude auth logout`.
 
 Freehand runs the SDK in a separate Python process. The adapter checks Claude Code's account metadata before
 sending a prompt. It does not read or store a Claude credential. The adapter strips Anthropic API environment
 variables and rejects custom endpoints, API keys, gateways, and `request_extra`. `max_output_tokens` is forwarded as
 `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, including during compaction. Claude Code controls the effective limit.
 
-Claude Code runs in a temporary directory with built-in tools, project settings and session persistence disabled.
+Claude Code runs in a temporary directory with built-in tools, settings and session persistence disabled. Only
+listing the models reads your Claude Code user settings, and sends no prompt.
 Freehand's tool is registered with the SDK as an in-process MCP tool. Its callback waits for the result from
 Freehand; it does not run a shell. **Freehand still runs commands with your permissions**, as with other providers.
 

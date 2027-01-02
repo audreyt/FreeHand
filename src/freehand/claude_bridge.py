@@ -507,9 +507,12 @@ async def run(request, control=None):
         # A second hook may wait while Freehand is executing the previous command (up to the idle timeout).
         hooks = {"PreToolUse": [sdk.HookMatcher(matcher="^mcp__freehand__", hooks=[handoff.before_tool],
                                                 timeout=660, on_failure="block")]} if tools else None
+        # Discovery reads Claude Code's user settings, so that the model the person chose there (one that Claude Code
+        # lists only once it is chosen, such as an access-gated one) is reported like any other. A turn loads none.
+        sources = ["user"] if request["operation"] == "models" else []
         with tempfile.TemporaryDirectory() as cwd:
             options = sdk.ClaudeAgentOptions(
-                cli_path=cli, cwd=cwd, tools=[], setting_sources=[], strict_mcp_config=True, mcp_servers=servers,
+                cli_path=cli, cwd=cwd, tools=[], setting_sources=sources, strict_mcp_config=True, mcp_servers=servers,
                 allowed_tools=[f"mcp__freehand__{tool.name}" for tool in tools], system_prompt=request.get("prompt"),
                 model=request.get("model"), effort=request.get("effort"), include_partial_messages=True,
                 verbatim_prompts=True, hooks=hooks, max_buffer_size=16 * 1024 * 1024,
