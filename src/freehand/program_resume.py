@@ -1,3 +1,4 @@
+# not Bend: upstream Freehand implements the terminal protocol in Python.
 """OSC 7577 (Program Resume Protocol, rev 0.6) reporting for compatible terminals.
 
 Wire format:
@@ -119,10 +120,14 @@ def format_report(argv: Sequence[str], token: str, *, pid: int | None = None, no
         return None
     if cwd is not None and (not _is_absolute_path(cwd, windows=windows) or _has_control_char(cwd)):
         return None
-    encoded_argv = ",".join(_b64(arg) for arg in args)
-    body = f"pid={use_pid}:time={use_now}:argv={encoded_argv}"
-    if cwd is not None:
-        body += f":cwd={_b64(cwd)}"
+    try:
+        encoded_argv = ",".join(_b64(arg) for arg in args)
+        body = f"pid={use_pid}:time={use_now}:argv={encoded_argv}"
+        if cwd is not None:
+            body += f":cwd={_b64(cwd)}"
+    except UnicodeEncodeError:
+        # POSIX may expose undecodable bytes as surrogates. Never resume a lossy substitute path or argument.
+        return None
     seq = f"{OSC_PREFIX}{body}:mac={sign(body, token)}{OSC_ST}"
     if len(seq.encode("ascii")) > MAX_SEQUENCE_BYTES:
         return None
