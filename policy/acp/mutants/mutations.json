@@ -1,12 +1,181 @@
-{"format":"b2r-mutations-v1","mutations":[
- {"name":"deny_all","find":"bound && (known && (host && exact))","replace":"False{}","expect":{"law":"accept"}},
- {"name":"foreign","find":"bound && (known","replace":"True{} && (known","expect":{"law":"wrong_session"}},
- {"name":"unseen","find":"known && (host","replace":"True{} && (host","expect":{"law":"unknown_or_consumed"}},
- {"name":"builtin","find":"host && exact","replace":"True{} && exact","expect":{"law":"not_host"}},
- {"name":"substitute","find":"host && exact","replace":"host && True{}","expect":{"law":"conflict"}},
- {"name":"global_ids","find":"issued && unused","replace":"False{}","expect":{"law":"new_scope"}},
- {"name":"invented","find":"issued && unused","replace":"unused","expect":{"law":"missing_scope"}},
- {"name":"repeat","find":"issued && unused","replace":"issued","expect":{"law":"same_scope_replay"}},
- {"name":"legacy","find":"      unused\n","replace":"      False{}\n","expect":{"law":"legacy_scope"}},
- {"name":"timeout","find":"edited || timed_out","replace":"edited","expect":{"law":"cancel_timeout"}},
- {"name":"lose_edit","find":"edited || timed_out","replace":"timed_out","expect":{"law":"ordinary_boundary"}}]}
+{
+ "format": "b2r-mutations-v1",
+ "mutations": [
+  {
+   "name": "deny_all",
+   "find": "bound && (known && (host && exact))",
+   "replace": "False{}",
+   "expect": {
+    "law": "accept"
+   }
+  },
+  {
+   "name": "foreign",
+   "find": "bound && (known",
+   "replace": "True{} && (known",
+   "expect": {
+    "law": "wrong_session"
+   }
+  },
+  {
+   "name": "unseen",
+   "find": "known && (host",
+   "replace": "True{} && (host",
+   "expect": {
+    "law": "unknown_or_consumed"
+   }
+  },
+  {
+   "name": "builtin",
+   "find": "host && exact",
+   "replace": "True{} && exact",
+   "expect": {
+    "law": "not_host"
+   }
+  },
+  {
+   "name": "substitute",
+   "find": "host && exact",
+   "replace": "host && True{}",
+   "expect": {
+    "law": "conflict"
+   }
+  },
+  {
+   "name": "global_ids",
+   "find": "issued && unused",
+   "replace": "False{}",
+   "expect": {
+    "law": "new_scope"
+   }
+  },
+  {
+   "name": "invented",
+   "find": "issued && unused",
+   "replace": "unused",
+   "expect": {
+    "law": "missing_scope"
+   }
+  },
+  {
+   "name": "repeat",
+   "find": "issued && unused",
+   "replace": "issued",
+   "expect": {
+    "law": "same_scope_replay"
+   }
+  },
+  {
+   "name": "legacy",
+   "find": "      unused\n",
+   "replace": "      False{}\n",
+   "expect": {
+    "law": "legacy_scope"
+   }
+  },
+  {
+   "name": "timeout",
+   "find": "edited || timed_out",
+   "replace": "edited",
+   "expect": {
+    "law": "cancel_timeout"
+   }
+  },
+  {
+   "name": "lose_edit",
+   "find": "edited || timed_out",
+   "replace": "timed_out",
+   "expect": {
+    "law": "ordinary_boundary"
+   }
+  },
+  {
+   "name": "admit_deny_ephemeral",
+   "find": "Bool.not(ephemeral && has_tools)",
+   "replace": "Bool.not(ephemeral)",
+   "expect": {
+    "law": "ephemeral_no_tools"
+   }
+  },
+  {
+   "name": "admit_allow_tools",
+   "find": "Bool.not(ephemeral && has_tools)",
+   "replace": "True{}",
+   "expect": {
+    "law": "ephemeral_forbids_tools"
+   }
+  },
+  {
+   "name": "admit_deny_ordinary",
+   "find": "Bool.not(ephemeral && has_tools)",
+   "replace": "Bool.not(has_tools)",
+   "expect": {
+    "law": "ordinary_any_tools"
+   }
+  },
+  {
+   "name": "sidecar_never_reuse",
+   "find": "ephemeral && (next_ephemeral && (clean && Bool.not(next_has_tools)))",
+   "replace": "False{}",
+   "expect": {
+    "law": "sidecar_reuse"
+   }
+  },
+  {
+   "name": "sidecar_from_ordinary",
+   "find": "ephemeral && (next_ephemeral",
+   "replace": "True{} && (next_ephemeral",
+   "expect": {
+    "law": "ordinary_never_reuses_sidecar"
+   }
+  },
+  {
+   "name": "sidecar_to_ordinary",
+   "find": "next_ephemeral && (clean",
+   "replace": "True{} && (clean",
+   "expect": {
+    "law": "next_must_be_ephemeral"
+   }
+  },
+  {
+   "name": "sidecar_ignore_dirty",
+   "find": "clean && Bool.not(next_has_tools)",
+   "replace": "True{} && Bool.not(next_has_tools)",
+   "expect": {
+    "law": "dirty_sidecar_closes"
+   }
+  },
+  {
+   "name": "sidecar_allow_tools",
+   "find": "clean && Bool.not(next_has_tools)",
+   "replace": "clean && True{}",
+   "expect": {
+    "law": "sidecar_refuses_tools"
+   }
+  },
+  {
+   "name": "route_never",
+   "find": "Bool.not(ephemeral) && has_tools",
+   "replace": "False{}",
+   "expect": {
+    "law": "stateful_with_tools"
+   }
+  },
+  {
+   "name": "route_without_tools",
+   "find": "Bool.not(ephemeral) && has_tools",
+   "replace": "Bool.not(ephemeral)",
+   "expect": {
+    "law": "stateful_no_tools"
+   }
+  },
+  {
+   "name": "route_on_ephemeral",
+   "find": "Bool.not(ephemeral) && has_tools",
+   "replace": "has_tools",
+   "expect": {
+    "law": "ephemeral_no_routing"
+   }
+  }
+ ]
+}

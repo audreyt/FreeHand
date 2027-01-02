@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from freehand import btw, promptcache, session
-from freehand.runtime import osutil, providers
+from freehand.runtime import agy, osutil, providers, vibe
 from freehand.runtime.agent import Agent
 
 TIMEOUT_S = 15
@@ -48,6 +48,9 @@ class Suggestions:
         self.lock = threading.RLock()
         self.agent: Agent | None = None
         self.stop: threading.Event | None = None
+        # Warm stateless ACP sidecar shared across turns of this session, never with the main bridge.
+        self._sidecar: tuple[str, Any, int] | None = None
+        self._sidecar_gen = 0
         self.saved = self.read()
         # A service restart must not silently retry a possibly billed request.
         if self.saved.get("status") == "pending":
@@ -82,6 +85,34 @@ class Suggestions:
             except OSError:
                 pass
 
+    def close(self) -> None:
+        """Cancel any in-flight suggestion and shut down the idle ACP sidecar process."""
+        self.cancel()
+        stale = None
+        with self.lock:
+            self._sidecar_gen += 1
+            if self._sidecar is not None:
+                stale = self._sidecar[1]
+                self._sidecar = None
+        if stale is not None:
+            stale.close()
+
+    def _sidecar_for(self, provider: str) -> tuple[Any, int]:
+        stale = None
+        with self.lock:
+            if self._sidecar is not None and self._sidecar[0] == provider:
+                return self._sidecar[1], self._sidecar[2]
+            if self._sidecar is not None:
+                stale = self._sidecar[1]
+                self._sidecar = None
+                self._sidecar_gen += 1
+            bridge = vibe.Bridge() if provider == providers.MISTRAL_VIBE else agy.Bridge()
+            gen = self._sidecar_gen
+            self._sidecar = (provider, bridge, gen)
+        if stale is not None:
+            stale.close()
+        return bridge, gen
+
     def _cancel(self) -> None:
         if self.stop:
             self.stop.set()
@@ -113,8 +144,10 @@ class Suggestions:
     def request(self, turn: str, parent: Agent) -> dict[str, Any]:
         if not matches(parent, turn):
             return {"turn": turn, "status": "stale", "text": ""}
-        if (parent.cfg.get("provider") or providers.RESPONSES) not in btw.PROVIDERS:
+        provider = parent.cfg.get("provider") or providers.RESPONSES
+        if provider not in btw.PROVIDERS:
             return {"turn": turn, "status": "disabled", "text": ""}
+        is_acp = provider in btw.ACP_PROVIDERS
         with self.lock:
             # Reserve on disk under the same short-lived lock in every process. Never lock over the network.
             with session._settings_lock():
@@ -126,25 +159,30 @@ class Suggestions:
                 if self.saved.get("turn") == turn:
                     return dict(self.saved)
                 self._cancel()
-                try:
-                    warm = promptcache.Warm(parent)
-                    if self.given_up(warm.settings):
-                        raise promptcache.Cold("it did not work in this conversation before")
-                except promptcache.Cold:
-                    self.save({"turn": turn, "status": "skipped", "text": ""})
-                    return dict(self.saved)
+                warm: promptcache.Warm | None = None
+                if not is_acp:
+                    try:
+                        warm = promptcache.Warm(parent)
+                        if self.given_up(warm.settings):
+                            raise promptcache.Cold("it did not work in this conversation before")
+                    except promptcache.Cold:
+                        self.save({"turn": turn, "status": "skipped", "text": ""})
+                        return dict(self.saved)
                 self.save({"turn": turn, "status": "pending", "text": ""})
             stop = self.stop = threading.Event()
             threading.Thread(target=self.work, args=(turn, btw.Question(parent, ""), warm, stop),
                              name="freehand-suggestion", daemon=True).start()
             return dict(self.saved)
 
-    def work(self, turn: str, snapshot: btw.Question, warm: promptcache.Warm, stop: threading.Event) -> None:
+    def work(self, turn: str, snapshot: btw.Question, warm: promptcache.Warm | None, stop: threading.Event) -> None:
         def allowed() -> bool:
             # Another interface can withdraw consent during setup, credential refresh or generation.
             return session.load_settings().get("next_question") is True
 
         reply, status = "", "empty"
+        provider = snapshot.cfg.get("provider") or providers.RESPONSES
+        is_acp = provider in btw.ACP_PROVIDERS
+        sidecar, sidecar_gen = (None, -1)
         expired = threading.Event()               # a person who types first has wasted nothing of the model's
 
         def expire() -> None:
@@ -159,14 +197,32 @@ class Suggestions:
             if not allowed():
                 stop.set()
                 return
+            if is_acp:
+                sidecar, sidecar_gen = self._sidecar_for(provider)
+            elif self._sidecar is not None:
+                stale = None
+                with self.lock:
+                    if self._sidecar is not None:
+                        self._sidecar_gen += 1
+                        stale = self._sidecar[1]
+                        self._sidecar = None
+                if stale is not None:
+                    stale.close()
             with tempfile.TemporaryDirectory(prefix="freehand-suggestion-") as td:
-                agent = promptcache.CachedOnly(Path(td) / "request")
-                agent.log_to_stderr = False
-                agent.warm = warm
-                request = snapshot.prepare(agent, PROMPT)
-                limit = int(request.cfg.get("max_output_tokens") or MAX_OUTPUT_TOKENS)
-                request.cfg.update(max_output_tokens=min(limit, MAX_OUTPUT_TOKENS),
-                                   stream_idle_timeout_ms=TIMEOUT_S * 1000)
+                if warm is not None:
+                    agent: Agent = promptcache.CachedOnly(Path(td) / "request")
+                    agent.log_to_stderr = False
+                    agent.warm = warm
+                    request = snapshot.prepare(agent, PROMPT)
+                    limit = int(request.cfg.get("max_output_tokens") or MAX_OUTPUT_TOKENS)
+                    request.cfg.update(max_output_tokens=min(limit, MAX_OUTPUT_TOKENS),
+                                       stream_idle_timeout_ms=TIMEOUT_S * 1000)
+                else:
+                    agent = Agent(Path(td) / "request")
+                    agent.log_to_stderr = False
+                    request = snapshot.prepare(agent, PROMPT, bridge=sidecar)
+                    request.cfg.update(max_output_tokens=None, reasoning_effort="lowest",
+                                       request_extra={}, stream_idle_timeout_ms=TIMEOUT_S * 1000)
                 with self.lock:
                     if stop.is_set():
                         return
@@ -185,17 +241,21 @@ class Suggestions:
                 finished = not calls and response.get("status") == "completed"
                 if finished:
                     reply = clean(result)
-                self.note_outcome(warm.settings, missed=not warm.used(response), wasted=not finished)
+                if warm is not None:
+                    self.note_outcome(warm.settings, missed=not warm.used(response), wasted=not finished)
                 status = "ready" if reply else "empty"
         except promptcache.Cold:
             status = "skipped"
         except Exception:  # noqa: BLE001 -- a suggestion is optional; do not expose service details in the composer
             status = "failed"
-            if sent and (expired.is_set() or not stop.is_set()):
+            if warm is not None and sent and (expired.is_set() or not stop.is_set()):
                 self.note_outcome(warm.settings, missed=False, wasted=True)
         finally:
             timer.cancel()
+            close_stale = False
             with self.lock:
+                if sidecar is not None and sidecar_gen != self._sidecar_gen:
+                    close_stale = True
                 if self.stop is stop:
                     self.agent = None
                 current = self.stop is stop and self.saved.get("turn") == turn
@@ -215,6 +275,8 @@ class Suggestions:
                         result = {"turn": turn, "status": "failed", "text": ""}
                 else:
                     result = None
+            if close_stale and sidecar is not None:
+                sidecar.close()
             if result:
                 self.publish(result)
 

@@ -577,7 +577,7 @@ class Controller:
             was_enabled = self.agent.cfg.get("next_question") is True
             if session.apply_conversation_settings(self.agent):
                 if was_enabled and not self.agent.cfg.get("next_question"):
-                    self.suggestions.cancel()
+                    self.suggestions.close()
                 if self.listeners:
                     self.emit({"type": "flags", "state": self.state()})
 

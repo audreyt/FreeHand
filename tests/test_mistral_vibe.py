@@ -31,7 +31,7 @@ def tools():
 
 def test_generated_binding():
     rows = json.loads((Path(__file__).parents[1] / 'policy/acp/cases.json').read_text())
-    assert len({(r['fn'], tuple(r['args'])) for r in rows}) == 28
+    assert len({(r['fn'], tuple(r['args'])) for r in rows}) == 52
     for row in rows:
         assert acp_binding.FUNCTIONS[row['fn']](*row['args']) is row['expected']
 

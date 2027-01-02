@@ -51,10 +51,41 @@ def _f2(p0, p1):
     return _check(v0, 'Bool')
 
 
+def _f3(p0, p1):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    v0 = p0 and p1
+    v1 = not v0
+    return _check(v1, 'Bool')
+
+
+def _f4(p0, p1, p2, p3):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    _check(p2, 'Bool')
+    _check(p3, 'Bool')
+    v0 = not p3
+    v1 = p2 and v0
+    v2 = p1 and v1
+    v3 = p0 and v2
+    return _check(v3, 'Bool')
+
+
+def _f5(p0, p1):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    v0 = not p0
+    v1 = v0 and p1
+    return _check(v1, 'Bool')
+
+
 FUNCTIONS = {
     "correlate": _f0,
     "fresh": _f1,
     "rebuild": _f2,
+    "admit_ephemeral": _f3,
+    "keep_sidecar": _f4,
+    "route_tools": _f5,
 }
 for _name, _function in FUNCTIONS.items():
     if (_name.isascii() and _name.isidentifier() and not _name.startswith('_')
