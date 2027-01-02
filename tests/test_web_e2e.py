@@ -1240,3 +1240,26 @@ def test_web_review_hint_is_only_a_draft(tmp_path, chrome_page):
         assert len(srv.requests) == 3 and chrome_page.eval('!view.state.busy') and not chrome_page.exceptions
     finally:
         httpd.shutdown(); httpd.server_close(); srv.close()
+
+
+def test_web_goal_tree_weighted_checkpoint(tmp_path, isolated_home, chrome_page):
+    definitions = [{'id': 'compile', 'check': 'Check build', 'weight': 3},
+                   {'id': 'run', 'check': 'Verify runtime'}]
+    checked = [{'id': 'compile', 'status': 'done', 'note': 'Checked exit', 'receipts': ['t002_c1']}]
+    srv = FakeResponses([[call('update_goal', 1, status='tasks', tasks=definitions)],
+                         [call('bash', 2, command='true')], [call('update_goal', 3, status='tasks', tasks=checked)]])
+    httpd = _serve_page(tmp_path, srv, chrome_page)
+    try:
+        _type(chrome_page, '/goal --steps 3 Build and run')
+        _press(chrome_page, 'Enter', 13)
+        chrome_page.wait_for("log.textContent.includes('Step budget reached') && !view.state.busy && !view.sending")
+        _type(chrome_page, '/goal')
+        _press(chrome_page, 'Enter', 13)
+        chrome_page.wait_for("$('notice').textContent.includes('Tasks 75%') && !view.sending")
+        assert 'Next: work run' in chrome_page.eval("$('notice').textContent")
+        assert 'Verify runtime' in chrome_page.eval("$('notice').textContent")
+        assert len(srv.requests) == 3 and not chrome_page.exceptions
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        srv.close()

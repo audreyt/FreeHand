@@ -32,6 +32,134 @@
       "expect": {
         "law": "review_reject_stale"
       }
+    },
+    {
+      "name": "resplit_group",
+      "find": "leaf && (Bool.not(done) && valid)",
+      "replace": "Bool.not(done) && valid",
+      "expect": {
+        "law": "no_group_resplit"
+      }
+    },
+    {
+      "name": "finish_by_note",
+      "find": "leaf && (note && Bool.pick(Bool, done, evidence, Bool.not(evidence)))",
+      "replace": "leaf && note",
+      "expect": {
+        "law": "done_requires_evidence"
+      }
+    },
+    {
+      "name": "steal_receipt",
+      "find": "scope && (task && epoch)",
+      "replace": "scope && epoch",
+      "expect": {
+        "law": "no_cross_task"
+      }
+    },
+    {
+      "name": "old_epoch",
+      "find": "scope && (task && epoch)",
+      "replace": "scope && task",
+      "expect": {
+        "law": "no_reopened_evidence"
+      }
+    },
+    {
+      "name": "missed_requirement",
+      "find": "valid && (current && cited)",
+      "replace": "valid && current",
+      "expect": {
+        "law": "no_partial_audit"
+      }
+    },
+    {
+      "name": "skip_blockers",
+      "find": "Bool.pick(Nat, blocked, 2n, 1n)",
+      "replace": "Bool.pick(Nat, blocked, 1n, 1n)",
+      "expect": {
+        "law": "recheck_last_blocker"
+      }
+    },
+    {
+      "name": "ignore_priority",
+      "find": "Nat.is_lt(p, q) || tie",
+      "replace": "tie",
+      "expect": {
+        "law": "offered_priority"
+      }
+    },
+    {
+      "name": "reset_meter",
+      "find": "Nat.add(spent, prior)",
+      "replace": "spent",
+      "expect": {
+        "law": "carry_usage"
+      }
+    },
+    {
+      "name": "skip_review",
+      "find": "ready && reviewed",
+      "replace": "ready",
+      "expect": {
+        "law": "all_done_still_needs_audit"
+      }
+    },
+    {
+      "name": "give_free_credit",
+      "find": "Nat.mul(percent, weight)",
+      "replace": "weight",
+      "expect": {
+        "law": "split_no_credit"
+      }
+    },
+    {
+      "name": "resume_implicitly",
+      "find": "explicit && unfinished",
+      "replace": "unfinished",
+      "expect": {
+        "law": "pending_no_automatic_restart"
+      }
+    },
+    {
+      "name": "forget_reopen",
+      "find": "Bool.pick(Nat, reopen, batch, previous)",
+      "replace": "previous",
+      "expect": {
+        "law": "reopen_invalidates"
+      }
+    },
+    {
+      "name": "fork_keeps_assignment",
+      "find": "Bool.not(interactive || branch)",
+      "replace": "Bool.not(interactive)",
+      "expect": {
+        "law": "forks_do_not_inherit"
+      }
+    },
+    {
+      "name": "plan_over_budget",
+      "find": "defined && (Bool.not(spent) && exact)",
+      "replace": "defined && exact",
+      "expect": {
+        "law": "budget_before_planning"
+      }
+    },
+    {
+      "name": "send_entire_history",
+      "find": "Bool.not(planned || specified) && Nat.is_gt(count, 1n)",
+      "replace": "False{}",
+      "expect": {
+        "law": "no_ambiguous_root_dispatch"
+      }
+    },
+    {
+      "name": "new_receipt_clears_strikes",
+      "find": "Bool.pick(Nat, same, Nat.add(1n, previous), 1n)",
+      "replace": "Bool.pick(Nat, same, 1n, 1n)",
+      "expect": {
+        "law": "third_failure_stalls"
+      }
     }
   ]
 }

@@ -4,7 +4,7 @@ import builtins as _b
 import keyword as _keyword
 
 
-def _check(value, kind):
+def _check(value, kind, output=False):
     expected = {'Bool': _b.bool, 'Nat': _b.int, 'U32': _b.int, 'Char': _b.int, 'String': _b.str}[kind]
     if _b.type(value) is not expected:
         raise _b.TypeError('expected ' + kind)
@@ -13,42 +13,1195 @@ def _check(value, kind):
     if kind == 'U32' and not 0 <= value < (1 << 32):
         raise _b.OverflowError('U32 outside the word range')
     if kind == 'Char' and (not 0 <= value <= 0x10ffff or 0xd800 <= value <= 0xdfff):
+        if output:
+            return 0xfffd  # Bend stores a U32; only the public result needs a scalar.
         raise _b.ValueError('not a Unicode scalar')
     if kind == 'String':
         value.encode('utf-8')
     return value
 
 
-def _f0(p0, p1, p2):
-    _check(p0, 'Bool')
-    _check(p1, 'Bool')
-    _check(p2, 'Bool')
-    v0 = p1 and p2
-    v1 = p0 and v0
-    return _check(v1, 'Bool')
+def _nat(value):
+    if value >= (1 << 48):
+        raise _b.OverflowError('Nat outside the Bend native range')
+    return value
+
+
+def _text(value):
+    chain = (0,)
+    for char in _b.reversed(value):
+        chain = (1, _b.ord(char), chain)
+    return chain
+
+
+def _string(chain):
+    chars = []
+    while chain[0] == 1:
+        chars.append(_b.chr(_check(chain[1], 'Char', output=True)))
+        chain = chain[2]
+    return ''.join(chars)
+
+
+def _read(root, root_kind):
+    # Shared input is read once. What is met again before it is done holds itself.
+    done, known, work = [], {}, [(0, root, root_kind)]
+    while work:
+        step, value, kind = work.pop()
+        if step:
+            count, key, first, second = kind
+            start = _b.len(done) - count
+            fields = done[start:]
+            del done[start:]
+            if step == 1:
+                made = (first, *fields)
+            else:
+                made = _tree(fields, first, second)
+            known[key] = made
+            done.append(made)
+            continue
+        if _b.type(kind) is _b.str:
+            done.append(_check(value, kind))
+            continue
+        name, view, ctors = _TYPES[kind]
+        if view == 'proof':
+            if value is not None:
+                raise _b.TypeError('expected None for a proof')
+            done.append((0,))
+            continue
+        if view == 'text':
+            done.append(_text(_check(value, 'String')))
+            continue
+        if _b.type(value) is not (_b.list if view == 'array' else _b.dict):
+            raise _b.TypeError('expected ' + ('a list for ' if view == 'array' else 'a dict for ') + name)
+        key = (kind, _b.id(value))
+        if key in known:
+            if known[key] is None:
+                raise _b.ValueError('cyclic value of ' + name)
+            done.append(known[key])
+            continue
+        if view == 'array':
+            leaf, node, item = ctors
+            count = _b.len(value)
+            if count == 0 or count & (count - 1):
+                raise _b.ValueError('expected 1, 2, 4, 8, ... items for ' + name + ', got ' + _b.str(count))
+            if _b.type(item) is _b.str:
+                done.append(_tree([_check(x, item) for x in value], leaf, node))
+                continue
+            known[key] = None
+            work.append((2, None, (count, key, leaf, node)))
+            work.extend([(0, x, item) for x in _b.reversed(value)])
+            continue
+        tag = value.get('$')
+        if _b.type(tag) is not _b.str:
+            raise _b.TypeError('expected a constructor of ' + name + " under '$'")
+        for number, (label, names, kinds) in _b.enumerate(ctors):
+            if label == tag:
+                break
+        else:
+            raise _b.ValueError('unknown constructor ' + _b.repr(tag[:80]) + ' of ' + name)
+        if _b.len(value) != _b.len(names) + 1 or not _b.all([x in value for x in names]):
+            raise _b.ValueError('expected exactly the fields ' + _b.repr(names) + ' for ' + label + ' of ' + name)
+        known[key] = None
+        work.append((1, None, (_b.len(names), key, number, None)))
+        for at in _b.range(_b.len(names) - 1, -1, -1):
+            work.append((0, value[names[at]], kinds[at]))
+    return done[0]
+
+
+def _tree(items, leaf, node):
+    row = [(leaf, x) for x in items]
+    while _b.len(row) > 1:
+        row = [(node, row[i], row[i + 1]) for i in _b.range(0, _b.len(row), 2)]
+    return row[0]
+
+
+def _items(tree, node):
+    depth, side = 0, tree
+    while side[0] == node:
+        depth, side = depth + 1, side[1]
+    if depth >= 32:
+        raise _b.OverflowError('an Array of 2^' + _b.str(depth) + ' items does not fit')
+    items, work = [], [(tree, depth)]
+    while work:
+        tree, left = work.pop()
+        if (tree[0] == node) != (left > 0):
+            raise _b.ValueError('the answer has an Array whose halves differ in length')
+        if left:
+            work.append((tree[2], left - 1))
+            work.append((tree[1], left - 1))
+        else:
+            items.append(tree[1])
+    return items
+
+
+def _write(root, root_kind):
+    # Every dict and list is new, so that a caller can change the answer.
+    out = [None]
+    work = [(root, root_kind, out, 0)]
+    while work:
+        value, kind, place, at = work.pop()
+        if _b.type(kind) is _b.str:
+            place[at] = _check(value, kind, output=True)
+            continue
+        _, view, ctors = _TYPES[kind]
+        if view == 'proof':
+            continue
+        if view == 'text':
+            place[at] = _string(value)
+            continue
+        if view == 'array':
+            _, node, item = ctors
+            fields = _items(value, node)
+            if _b.type(item) is _b.str:
+                place[at] = [_check(x, item, output=True) for x in fields]
+                continue
+            place[at] = made = [None] * _b.len(fields)
+            work.extend([(x, item, made, i) for i, x in _b.enumerate(fields)])
+            continue
+        tag, names, kinds = ctors[value[0]]
+        place[at] = made = {'$': tag}
+        for i, name in _b.enumerate(names):
+            made[name] = None
+            work.append((value[i + 1], kinds[i], made, name))
+    return out[0]
+
+
+_TYPES = (
+    ("PairNatNat", 'data', (("Tuple", ("fst", "snd"), ('Nat', 'Nat')),)),
+    ("Text", 'text', ()),
+)
+
+
+_c0 = _text("done")
+_c1 = _text("invalid")
+_c2 = _text("blocked")
+_c3 = _text("active")
+_c4 = _text("pending")
+
+
+def _f0():
+    return _c0
 
 
 def _f1():
-    return _check(32, 'Nat')
+    return _c1
 
 
-def _f2(p0, p1, p2, p3):
-    _check(p0, 'Bool')
-    _check(p1, 'Bool')
-    _check(p2, 'Bool')
-    _check(p3, 'Bool')
+def _f2():
+    return _c2
+
+
+def _f3():
+    return _c3
+
+
+def _f4():
+    return _c4
+
+
+def _f5(p0, p1, p2):
+    v0 = p1 and p2
+    v1 = p0 and v0
+    return v1
+
+
+def _f6():
+    return 32
+
+
+def _f7(p0, p1, p2, p3):
     v0 = p2 and p3
     v1 = p1 and v0
     v2 = p0 and v1
-    return _check(v2, 'Bool')
+    return v2
+
+
+def _f8(p0, p1, p2):
+    v0 = not p1
+    v1 = v0 and p2
+    v2 = p0 and v1
+    return v2
+
+
+def _f9(p0, p1):
+    v0 = p0 > 0
+    v1 = p1 <= 4
+    v2 = v0 and v1
+    return v2
+
+
+def _f10(p0, p1, p2, p3):
+    v0 = not p2
+    v1 = p2 if p1 else v0
+    v2 = p3 and v1
+    v3 = p0 and v2
+    return v3
+
+
+def _f11(p0, p1, p2):
+    v0 = p1 and p2
+    v1 = p0 and v0
+    return v1
+
+
+def _f12(p0, p1, p2):
+    v0 = p1 and p2
+    v1 = p0 and v0
+    return v1
+
+
+def _f13(p0, p1, p2, p3, p4, p5):
+    v0 = p1 == p4
+    v1 = not p5
+    v2 = p2 and v1
+    v3 = v0 and v2
+    v4 = p1 < p4
+    v5 = v4 or v3
+    v6 = p3 and v5
+    v7 = p3 or v5
+    v8 = v6 if p0 else v7
+    return v8
+
+
+def _f14(p0, p1, p2):
+    v0 = 2 if p2 else 1
+    v1 = v0 if p1 else 0
+    v2 = 3 if p0 else v1
+    return v2
+
+
+def _f15(p0, p1):
+    v0 = _nat(p1 * p0)
+    return v0
+
+
+def _f16(p0):
+    v0 = p0[1]
+    return v0
+
+
+def _f17(p0, p1):
+    v1 = p1 == 0
+    if v1:
+        v2 = (0, 0, p0)
+        v0 = v2
+    else:
+        v3 = p0 // p1
+        v4 = p0 % p1
+        v5 = (0, v3, v4)
+        v0 = v5
+    return _f16(v0)
+
+
+def _f18(p0, p1):
+    v0 = _b.max(1, p1)
+    return _f17(p0, v0)
+
+
+def _f19(p0, p1):
+    v0 = p0 and p1
+    return v0
+
+
+def _f20(p0, p1):
+    v0 = p1 == 0
+    v1 = not p0
+    v2 = p1 == 1
+    v3 = v1 and v2
+    v4 = v0 or v3
+    return v4
+
+
+def _f21(p0, p1, p2):
+    v0 = p1 or p2
+    v1 = not v0
+    v2 = p0 and v1
+    return v2
+
+
+def _f22(p0, p1, p2):
+    v0 = not p1
+    v1 = v0 if p0 else p1
+    v2 = p2 and v1
+    return v2
+
+
+def _f23(p0, p1, p2):
+    v0 = p1 if p0 else p2
+    return v0
+
+
+def _f24(p0, p1):
+    v0 = p0 and p1
+    return v0
+
+
+def _f25(p0, p1):
+    v0 = _nat(p1 + p0)
+    return v0
+
+
+def _f26(p0, p1, p2):
+    v0 = p2 if p0 else p1
+    return v0
+
+
+def _f27(p0, p1, p2):
+    v0 = 2 if p2 else 0
+    v1 = 1 if p1 else v0
+    v2 = 3 if p0 else v1
+    return v2
+
+
+def _f28(p0, p1, p2):
+    v0 = p2 >= 3
+    v1 = not p0
+    v2 = p1 == 2
+    v3 = v1 or v2
+    v4 = v0 and v3
+    return v4
+
+
+def _f29(p0):
+    v0 = p0 == 3
+    v1 = _f0()
+    v2 = _f1()
+    v3 = v1 if v0 else v2
+    v4 = p0 == 2
+    v5 = _f2()
+    v6 = v5 if v4 else v3
+    v7 = p0 == 1
+    v8 = _f3()
+    v9 = v8 if v7 else v6
+    v10 = p0 == 0
+    v11 = _f4()
+    v12 = v11 if v10 else v9
+    return v12
+
+
+def _f30(p0, p1):
+    v0 = p0 == p1
+    return v0
+
+
+def _f31(p0, p1):
+    while True:
+        if p0[0] == 0:
+            if p1[0] == 0:
+                return True
+            return False
+        v0 = p0[1]
+        v1 = p0[2]
+        if p1[0] == 0:
+            return False
+        v2 = p1[1]
+        v3 = p1[2]
+        v4 = _f30(v0, v2)
+        if not v4:
+            return False
+        p0, p1 = v1, v3
+        continue
+
+
+def _f32(p0):
+    v0 = _f29(3)
+    v1 = _f31(p0, v0)
+    v2 = 3 if v1 else 4
+    v3 = _f29(2)
+    v4 = _f31(p0, v3)
+    v5 = 2 if v4 else v2
+    v6 = _f29(1)
+    v7 = _f31(p0, v6)
+    v8 = 1 if v7 else v5
+    v9 = _f29(0)
+    v10 = _f31(p0, v9)
+    v11 = 0 if v10 else v8
+    return v11
+
+
+def _f33(p0, p1):
+    v0 = p0 or p1
+    v1 = not v0
+    return v1
+
+
+def _f34(p0, p1, p2):
+    v0 = not p1
+    v1 = v0 and p2
+    v2 = p0 and v1
+    return v2
+
+
+def _f35(p0, p1, p2):
+    v0 = p0 or p1
+    v1 = not v0
+    v2 = p2 > 1
+    v3 = v1 and v2
+    return v3
+
+
+def _f36(p0, p1, p2):
+    v0 = _nat(1 + p2)
+    v1 = v0 if p1 else 1
+    v2 = 0 if p0 else v1
+    return v2
+
+
+def _f37(p0):
+    v0 = p0 >= 3
+    return v0
+
+
+def _e0(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f5(p0, p1, p2), 'Bool', output=True)
+
+
+def _e1():
+    return _check(_f6(), 'Nat', output=True)
+
+
+def _e2(p0, p1, p2, p3):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    p3 = _check(p3, 'Bool')
+    return _check(_f7(p0, p1, p2, p3), 'Bool', output=True)
+
+
+def _e3(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f8(p0, p1, p2), 'Bool', output=True)
+
+
+def _e4(p0, p1):
+    p0 = _check(p0, 'Nat')
+    p1 = _check(p1, 'Nat')
+    return _check(_f9(p0, p1), 'Bool', output=True)
+
+
+def _e5(p0, p1, p2, p3):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    p3 = _check(p3, 'Bool')
+    return _check(_f10(p0, p1, p2, p3), 'Bool', output=True)
+
+
+def _e6(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f11(p0, p1, p2), 'Bool', output=True)
+
+
+def _e7(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f12(p0, p1, p2), 'Bool', output=True)
+
+
+def _e8(p0, p1, p2, p3, p4, p5):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Nat')
+    p2 = _check(p2, 'Bool')
+    p3 = _check(p3, 'Bool')
+    p4 = _check(p4, 'Nat')
+    p5 = _check(p5, 'Bool')
+    return _check(_f13(p0, p1, p2, p3, p4, p5), 'Bool', output=True)
+
+
+def _e9(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f14(p0, p1, p2), 'Nat', output=True)
+
+
+def _e10(p0, p1):
+    p0 = _check(p0, 'Nat')
+    p1 = _check(p1, 'Nat')
+    return _check(_f15(p0, p1), 'Nat', output=True)
+
+
+def _e11(p0):
+    p0 = _read(p0, 0)
+    return _check(_f16(p0), 'Nat', output=True)
+
+
+def _e12(p0, p1):
+    p0 = _check(p0, 'Nat')
+    p1 = _check(p1, 'Nat')
+    return _check(_f17(p0, p1), 'Nat', output=True)
+
+
+def _e13(p0, p1):
+    p0 = _check(p0, 'Nat')
+    p1 = _check(p1, 'Nat')
+    return _check(_f18(p0, p1), 'Nat', output=True)
+
+
+def _e14(p0, p1):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    return _check(_f19(p0, p1), 'Bool', output=True)
+
+
+def _e15(p0, p1):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Nat')
+    return _check(_f20(p0, p1), 'Bool', output=True)
+
+
+def _e16(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f21(p0, p1, p2), 'Bool', output=True)
+
+
+def _e17(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f22(p0, p1, p2), 'Bool', output=True)
+
+
+def _e18(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Nat')
+    p2 = _check(p2, 'Nat')
+    return _check(_f23(p0, p1, p2), 'Nat', output=True)
+
+
+def _e19(p0, p1):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    return _check(_f24(p0, p1), 'Bool', output=True)
+
+
+def _e20(p0, p1):
+    p0 = _check(p0, 'Nat')
+    p1 = _check(p1, 'Nat')
+    return _check(_f25(p0, p1), 'Nat', output=True)
+
+
+def _e21(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Nat')
+    p2 = _check(p2, 'Nat')
+    return _check(_f26(p0, p1, p2), 'Nat', output=True)
+
+
+def _e22(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f27(p0, p1, p2), 'Nat', output=True)
+
+
+def _e23(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Nat')
+    p2 = _check(p2, 'Nat')
+    return _check(_f28(p0, p1, p2), 'Bool', output=True)
+
+
+def _e24(p0):
+    p0 = _check(p0, 'Nat')
+    return _write(_f29(p0), 1)
+
+
+def _e25(p0, p1):
+    p0 = _check(p0, 'Char')
+    p1 = _check(p1, 'Char')
+    return _check(_f30(p0, p1), 'Bool', output=True)
+
+
+def _e26(p0, p1):
+    p0 = _read(p0, 1)
+    p1 = _read(p1, 1)
+    return _check(_f31(p0, p1), 'Bool', output=True)
+
+
+def _e27(p0):
+    p0 = _read(p0, 1)
+    return _check(_f32(p0), 'Nat', output=True)
+
+
+def _e28(p0, p1):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    return _check(_f33(p0, p1), 'Bool', output=True)
+
+
+def _e29(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f34(p0, p1, p2), 'Bool', output=True)
+
+
+def _e30(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Nat')
+    return _check(_f35(p0, p1, p2), 'Bool', output=True)
+
+
+def _e31(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Nat')
+    return _check(_f36(p0, p1, p2), 'Nat', output=True)
+
+
+def _e32(p0):
+    p0 = _check(p0, 'Nat')
+    return _check(_f37(p0), 'Bool', output=True)
 
 
 FUNCTIONS = {
-    "can_complete": _f0,
-    "default_steps": _f1,
-    "review_pass": _f2,
+    "can_complete": _e0,
+    "default_steps": _e1,
+    "review_pass": _e2,
+    "split": _e3,
+    "shape": _e4,
+    "change": _e5,
+    "binding": _e6,
+    "covered": _e7,
+    "prefer": _e8,
+    "route": _e9,
+    "credit": _e10,
+    "Nat.div.go": _e11,
+    "Nat.div": _e12,
+    "share": _e13,
+    "resume_ok": _e14,
+    "may_review": _e15,
+    "assign": _e16,
+    "patch": _e17,
+    "priority": _e18,
+    "accept": _e19,
+    "usage": _e20,
+    "epoch": _e21,
+    "group": _e22,
+    "stop_blocked": _e23,
+    "label": _e24,
+    "Char.is_eq": _e25,
+    "String.eq": _e26,
+    "phase": _e27,
+    "inherit_worker": _e28,
+    "may_update": _e29,
+    "needs_ids": _e30,
+    "strikes": _e31,
+    "stall": _e32,
 }
+
+
+# Generated by scripts/build-policy.ts from src/policy/cpu/kernel.bend.
+def _cpu_policy():
+    def _f0(p0):
+        v0 = p0[1]
+        return v0
+
+    def _f1(p0, p1):
+        v1 = p1 == 0
+        if v1:
+            v2 = (0, 0, p0)
+            v0 = v2
+        else:
+            v3 = p0 // p1
+            v4 = p0 % p1
+            v5 = (0, v3, v4)
+            v0 = v5
+        return _f0(v0)
+
+    def _f2(p0, p1, p2):
+        if p0 == 0:
+            return 0
+        v0 = p0 - 1
+        v1 = _nat(v0 + 1)
+        v2 = _f1(v1, p2)
+        v3 = _b.max(1, v2)
+        v4 = _b.min(p1, v3)
+        return v4
+
+    def _f3(p0, p1, p2):
+        v0 = _nat(p0 * p2)
+        return _f1(v0, p1)
+
+    def _f4(p0, p1, p2, p3):
+        v0 = _f1(p2, p3)
+        v1 = _b.min(p0, p1)
+        v2 = _b.min(v1, v0)
+        v3 = _b.min(8, v2)
+        v4 = _b.max(1, v3)
+        return v4
+
+    def _f5(p0):
+        if p0:
+            return 1024
+        return 1
+
+    return _f2, _f3, _f4, _f5
+
+
+_cpu_lanes, _cpu_cut, _cpu_workers, _cpu_grain = _cpu_policy()
+
+
+_cpu_plans = {p['name']: p for p in []}
+FORKS = _b.tuple(_cpu_plans)
+
+
+def _cpu_call(pool, name):
+    plan = _cpu_plans.get(name)
+
+    def call(*args):
+        pool._ready()
+        if plan is None:
+            return FUNCTIONS[name](*args)
+        kinds = plan['params']
+        if _b.len(args) != _b.len(kinds):
+            raise _b.TypeError(name + ' expects ' + _b.str(_b.len(kinds)) + ' arguments')
+        for arg, kind in _b.zip(args, kinds):
+            _check(arg, kind)
+        tasks = [(branch['name'], _b.tuple(args[i] for i in branch['args']))
+                 for branch in plan['branches']]
+        slots = args + _b.tuple(pool._fork(tasks))
+        join = plan['join']
+        return FUNCTIONS[join['name']](*(slots[i] for i in join['args']))
+
+    return call
+
+
+# not Bend: batch ABI and process lifetime around the generated functions.
+import marshal as _marshal
+import os as _os
+import sys as _sys
+
+_POOL_NAMES = (
+    "can_complete",
+    "review_pass",
+    "split",
+    "shape",
+    "change",
+    "binding",
+    "covered",
+    "prefer",
+    "route",
+    "credit",
+    "share",
+    "resume_ok",
+    "may_review",
+    "assign",
+    "patch",
+    "priority",
+    "accept",
+    "usage",
+    "epoch",
+    "group",
+    "stop_blocked",
+    "inherit_worker",
+    "may_update",
+    "needs_ids",
+    "strikes",
+    "stall",
+)
+_POOL_MAX = 256
+_POOL_PLAIN = _b.frozenset((_b.id(_b.int), _b.id(_b.bool), _b.id(_b.float)))
+_POOL_ERRORS = {_kind.__name__: _kind for _kind in (
+    _b.TypeError, _b.ValueError, _b.OverflowError, _b.ZeroDivisionError,
+    _b.ArithmeticError, _b.RecursionError, _b.MemoryError, _b.RuntimeError)}
+
+
+# Private protocol. A worker is a fresh isolated interpreter that loads this
+# file by path under a private name. It never imports __main__, consults
+# sys.path for the kernel, or receives code. Each frame on its stdin and stdout
+# is an 8-byte little-endian size and that many bytes of marshal version 2:
+#   request: (recursion limit, approved name, tuple of columns)
+#   reply:   False for a different build, otherwise a list of answers, or (row, error class, message) at the first trap
+# A batch sends one request per lane. A fork sends one request per task, as
+# columns of one row. A worker has at most one request in flight; end of input
+# stops it.
+_POOL_BOOT = (
+    "import signal, sys; signal.signal(signal.SIGINT, signal.SIG_IGN); "
+    # -B disables writes only. Read source even on a same-size, same-second rebuild.
+    "import runpy; m = runpy.run_path(sys.argv[1], run_name='_b2r_worker'); "
+    "m['_pool_serve'](sys.argv[2])")
+
+
+def _pool_stat(path):
+    try:
+        info = _os.stat(path)
+    except (_b.OSError, _b.TypeError, _b.ValueError):
+        return None
+    return info.st_mtime_ns, info.st_size
+
+
+# Resolved at import: the working directory or the file may change later.
+_POOL_FILE = _b.globals().get('__file__')
+if _POOL_FILE is not None:
+    _POOL_FILE = _os.path.abspath(_POOL_FILE)
+_POOL_STAT = _pool_stat(_POOL_FILE)
+
+
+def _pool_send(stream, value):
+    data = _marshal.dumps(value, 2)
+    stream.write(_b.len(data).to_bytes(8, 'little'))
+    stream.write(data)
+    stream.flush()
+
+
+def _pool_receive(stream):
+    head = stream.read(8)
+    if _b.len(head) < 8:
+        return None
+    size = _b.int.from_bytes(head, 'little')
+    data = stream.read(size)
+    return _marshal.loads(data) if _b.len(data) == size else None
+
+
+def _pool_columns(name, columns):
+    # Snapshot, then check: only exact scalars reach a kernel or a worker.
+    arity = FUNCTIONS[name].__code__.co_argcount
+    if _b.len(columns) != arity:
+        raise _b.TypeError('%s: expected %d columns, got %d' % (name, arity, _b.len(columns)))
+    checked = []
+    for i, column in _b.enumerate(columns):
+        if _b.type(column) is not _b.list and _b.type(column) is not _b.tuple:
+            raise _b.TypeError('%s: columns[%d] must be a list or tuple, got %s'
+                               % (name, i, _b.type(column).__name__))
+        column = _b.tuple(column)
+        if checked and _b.len(column) != _b.len(checked[0]):
+            raise _b.ValueError('%s: columns[%d] has %d rows, expected %d'
+                                % (name, i, _b.len(column), _b.len(checked[0])))
+        # Compare identities in C; never run a method of an unchecked value.
+        if not _POOL_PLAIN.issuperset(_b.map(_b.id, _b.map(_b.type, column))):
+            for row, value in _b.enumerate(column):
+                if _b.id(_b.type(value)) not in _POOL_PLAIN:
+                    raise _b.TypeError('%s: columns[%d][%d] must be a plain int, bool or float, got %s'
+                                       % (name, i, row, _b.type(value).__name__))
+        checked.append(column)
+    return _b.tuple(checked)
+
+
+def _pool_rows(name, columns):
+    # Shared by the serial, local and worker paths, so all trap alike.
+    function = FUNCTIONS[name]
+    answers = []
+    try:
+        for args in _b.zip(*columns):
+            answers.append(function(*args))
+    except _b.Exception as error:
+        kind = _b.type(error).__name__
+        if kind in _POOL_ERRORS:
+            return _b.len(answers), kind, _b.str(error) or kind
+        return _b.len(answers), 'RuntimeError', kind + ': ' + _b.str(error)
+    return answers
+
+
+def _pool_answers(name, reply, start):
+    if _b.type(reply) is _b.tuple:
+        row, kind, message = reply
+        raise _POOL_ERRORS[kind]('%s: row %d: %s' % (name, start + row, message))
+    return reply
+
+
+def _pool_serial(name, columns):
+    return _pool_answers(name, _pool_rows(name, _pool_columns(name, columns)), 0)
+
+
+def _pool_bind(function, name):
+    return lambda *columns: function(name, columns)
+
+
+BATCH = {_name: _pool_bind(_pool_serial, _name) for _name in _POOL_NAMES}
+
+
+def _pool_serve(parent_build):
+    try:
+        while True:
+            request = _pool_receive(_sys.stdin.buffer)
+            if request is None:
+                return
+            if parent_build != _POOL_BUILD:
+                _pool_send(_sys.stdout.buffer, False)
+                return
+            limit, name, columns = request
+            _sys.setrecursionlimit(limit)
+            _pool_send(_sys.stdout.buffer, _pool_rows(name, columns))
+    except _b.OSError:
+        _os._exit(1)  # The parent has gone; there is nobody to tell.
+
+
+def _pool_start():
+    import subprocess
+    # Honors multiprocessing.set_executable() for embedded interpreters.
+    from multiprocessing.spawn import get_executable
+    if _POOL_STAT is None:
+        raise _b.RuntimeError('a process pool needs this kernel in a regular file; use BATCH')
+    if _pool_stat(_POOL_FILE) != _POOL_STAT:
+        raise _b.RuntimeError('the kernel file changed after import; import it again')
+    python = _os.fsdecode(get_executable() or '')
+    if not python or _b.getattr(_sys, 'frozen', False) and python == _sys.executable:
+        raise _b.RuntimeError('no Python interpreter for a process pool; '
+                              'call multiprocessing.set_executable() or use BATCH')
+    return subprocess.Popen(
+        [python, '-I', '-S', '-B', '-c', _POOL_BOOT, _POOL_FILE, _POOL_BUILD],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        creationflags=_b.getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+
+def _pool_stop(owner, workers):
+    # Workers hold no state, so killing cannot lose anything or wait on a
+    # request. A forked copy of the owner must leave them alone.
+    if _os.getpid() != owner:
+        return
+    for worker in workers:
+        worker.kill()
+    for worker in workers:
+        worker.wait()
+        for stream in (worker.stdin, worker.stdout):
+            try:
+                stream.close()
+            except _b.OSError:
+                pass  # An unsent request.
+    workers.clear()
+
+
+def _pool_call(worker, request):
+    try:
+        _pool_send(worker.stdin, request)
+        reply = _pool_receive(worker.stdout)
+    except _b.OSError:
+        reply = None
+    if reply is False:
+        raise _b.RuntimeError('different kernel build in parent and worker; reload the source')
+    if reply is None:
+        raise _b.RuntimeError('pool worker exited with code %s' % worker.wait(5))
+    return reply
+
+
+def _pool_lane(worker, limit, job, pending, replies, finished):
+    # Each lane owns its first chunk even when another pipe is faster.
+    try:
+        while True:
+            index, (name, columns) = job
+            replies[index] = _pool_call(worker, (limit, name, columns))
+            if _b.type(replies[index]) is _b.tuple:
+                pending.clear()  # Earlier requests are already assigned.
+                break
+            try:
+                job = pending.popleft()
+            except _b.IndexError:
+                break
+        finished.put(None)
+    except _b.BaseException as error:
+        finished.put(error)
+
+
+class _Pool:
+    def __init__(self, capacity, min_rows):
+        import threading
+        import weakref
+        self._capacity = capacity
+        self._min_rows = min_rows
+        self._owner = _os.getpid()
+        self._lock = threading.RLock()
+        self._active = False
+        self._closed = False
+        self._workers = []
+        # Also runs at interpreter exit or when an unclosed pool is collected.
+        self._stop = weakref.finalize(self, _pool_stop, self._owner, self._workers)
+        self.batch = {name: _pool_bind(self._batch, name) for name in _POOL_NAMES}
+        self.call = {name: _cpu_call(self, name) for name in _POOL_NAMES}
+
+    def __enter__(self):
+        self._ready()
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        """Stop and join the workers. A batch in another thread finishes first."""
+        if _os.getpid() != self._owner:
+            self._closed = True
+            return
+        with self._lock:
+            self._closed = True
+            if self._active:
+                # A signal handler interrupted this thread's own batch, which
+                # sees its workers exit, cleans up and raises.
+                for worker in self._workers:
+                    worker.kill()
+            else:
+                self._stop()
+
+    def _ready(self):
+        if _os.getpid() != self._owner:
+            raise _b.RuntimeError('this pool belongs to another process')
+        if self._closed:
+            raise _b.RuntimeError('this pool is closed')
+
+    def _batch(self, name, columns):
+        self._ready()
+        columns = _pool_columns(name, columns)
+        rows = _b.len(columns[0])
+        if rows >= 1 << 40:
+            raise _b.OverflowError("pool batches need fewer than 2**40 rows")
+        lanes = _cpu_lanes(rows, self._capacity, self._min_rows)
+        if lanes <= 1:
+            return _pool_answers(name, _pool_rows(name, columns), 0)
+        cuts = [_cpu_cut(rows, lanes, i) for i in _b.range(lanes + 1)]
+        replies = self._run([(name, _b.tuple([column[start:stop] for column in columns]))
+                             for start, stop in _b.zip(cuts, cuts[1:])], lanes)
+        answers = []
+        for start, reply in _b.zip(cuts, replies):
+            answers.extend(_pool_answers(name, reply, start))
+        if _b.len(answers) != rows:
+            raise _b.RuntimeError('%s: expected %d answers, got %d' % (name, rows, _b.len(answers)))
+        return answers
+
+    def _fork(self, tasks):
+        # Private: independent scalar calls [(approved name, args tuple), ...].
+        # Answers keep their order; the first failing task raises exactly what
+        # its direct call would. A single lane runs here instead of a worker.
+        self._ready()
+        jobs = []
+        for name, args in tasks:
+            if _b.type(name) is not _b.str or name not in BATCH:
+                raise _b.ValueError('not an approved pool function: %r' % (name,))
+            if _b.type(args) is not _b.tuple:
+                raise _b.TypeError('%s: task arguments must be a tuple' % name)
+            jobs.append((name, _pool_columns(name, [(value,) for value in args])))
+        lanes = _cpu_lanes(_b.len(jobs), self._capacity, 1)
+        replies = self._run(jobs, lanes) if lanes > 1 else (_pool_rows(*job) for job in jobs)
+        answers = []
+        for reply in replies:
+            if _b.type(reply) is _b.tuple:
+                raise _POOL_ERRORS[reply[1]](reply[2])
+            answers.extend(reply)
+        return answers
+
+    def _run(self, jobs, lanes):
+        # Replies in job order. One thread per lane blocks on its worker's
+        # pipes, which is portable and cannot deadlock on a full pipe.
+        with self._lock:
+            self._ready()
+            if self._active:
+                raise _b.RuntimeError('this pool is already running a batch in this thread')
+            self._active = True
+            try:
+                return self._dispatch(jobs, lanes)
+            finally:
+                self._active = False
+                if self._closed:
+                    _pool_stop(self._owner, self._workers)
+
+    def _dispatch(self, jobs, lanes):
+        import collections
+        import queue
+        import threading
+        workers = self._workers
+        for worker in _b.list(workers):
+            if worker.poll() is not None:  # Killed while idle.
+                workers.remove(worker)
+                _pool_stop(self._owner, [worker])
+        pending = collections.deque(_b.enumerate(jobs[lanes:], lanes))
+        replies = [None] * _b.len(jobs)
+        finished = queue.SimpleQueue()
+        threads = []
+        try:
+            while _b.len(workers) < lanes:
+                workers.append(_pool_start())
+            for i, worker in _b.enumerate(workers[:lanes]):
+                thread = threading.Thread(target=_pool_lane, daemon=True, args=(
+                    worker, _sys.getrecursionlimit(), (i, jobs[i]), pending, replies, finished))
+                thread.start()
+                threads.append(thread)
+            waiting = lanes
+            while waiting:
+                try:
+                    error = finished.get(timeout=0.1)
+                except queue.Empty:
+                    continue  # Windows notices Ctrl-C only between waits.
+                if error is not None:
+                    raise error
+                waiting -= 1
+        except _b.BaseException:
+            # Unread replies make every worker unusable. The next batch starts
+            # new ones; this one leaves no process or thread behind.
+            pending.clear()
+            for worker in workers:
+                worker.kill()
+            for thread in threads:
+                thread.join()
+            _pool_stop(self._owner, workers)
+            raise
+        for thread in threads:
+            thread.join()  # No sender may outlive the batch.
+        return replies
+
+
+def _pool_capacity():
+    # Pass raw host limits to the same Bend policy as JS. An unlimited or
+    # missing cgroup does not constrain the host's reported capacity.
+    count = _b.getattr(_os, 'process_cpu_count', _os.cpu_count)() or 1
+    limit = _POOL_MAX
+    if _b.hasattr(_os, 'sched_getaffinity'):
+        try:
+            limit = _b.len(_os.sched_getaffinity(0))
+        except _b.OSError:
+            pass
+    quota, period = _POOL_MAX, 1
+    if _sys.platform == 'linux':
+        try:
+            with _b.open('/sys/fs/cgroup/cpu.max', 'rb') as stream:
+                q, p = stream.read(128).split()
+            if q != b'max':
+                q, p = _b.int(q), _b.int(p)
+                if 0 < q < 1 << 48 and 0 < p < 1 << 48:
+                    quota, period = q, p
+        except (_b.OSError, _b.ValueError):
+            pass
+    return _cpu_workers(count, limit, quota, period)
+
+
+def create_pool(workers=None, *, min_rows=None):
+    """Return a pool whose batch[name](*columns) equals BATCH[name](*columns).
+
+    Explicit workers (1 to 256) split any batch by default. Automatic workers
+    follow the usable CPUs, at most 8, and keep batches under 2048 rows local.
+    Processes start on first use and live until close() or the end of a with.
+    """
+    if __name__ == '_b2r_worker':
+        # Also stops recursion when code pasted into this file makes a pool.
+        raise _b.RuntimeError('a pool worker cannot create a pool')
+    if min_rows is None:
+        min_rows = _cpu_grain(workers is None)
+    if _b.type(min_rows) is not _b.int:
+        raise _b.TypeError('min_rows must be an int')
+    if not 1 <= min_rows < 1 << 48:
+        raise _b.ValueError('min_rows must be positive and below 2**48')
+    if workers is None:
+        workers = _pool_capacity()
+    if _b.type(workers) is not _b.int:
+        raise _b.TypeError('workers must be an int or None')
+    if not 1 <= workers <= _POOL_MAX:
+        raise _b.ValueError('workers must be from 1 to 256')
+    return _Pool(workers, min_rows)
+
+
+
 for _name, _function in FUNCTIONS.items():
     if (_name.isascii() and _name.isidentifier() and not _name.startswith('_')
             and not _keyword.iskeyword(_name) and _name not in _b.globals()):
         _b.globals()[_name] = _function
+
+_POOL_BUILD = "c676ccb09997606cf7633e249c853640cc32cc31c27ec7d55b3b8ce84945a6c4"

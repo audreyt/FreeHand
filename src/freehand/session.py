@@ -1,3 +1,4 @@
+# not Bend: upstream Freehand session metadata and worker environment I/O.
 """Sessions on disk, user settings, and the context the first message carries (environment, AGENTS.md).
 
 A session is a runtime directory under $FREEHAND_HOME/sessions/<id>/ with the runtime's usual layout (prompt.md,
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterator
 
 from freehand import modelmetadata, rewinds, safepath
-from freehand.runtime import auth, imagefiles, osutil, providers
+from freehand.runtime import auth, goal_policy, goal_tree, imagefiles, osutil, providers, workers
 from freehand.runtime.agent import DEFAULT_CONFIG, Agent, base_model, supports_persistent
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
@@ -1001,7 +1002,7 @@ def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None
 
 def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | None = None,
            project: bool = True, worktree: dict[str, Any] | None = None, web: bool = False,
-           config: dict[str, Any] | None = None) -> Path:
+           config: dict[str, Any] | None = None, forked: bool = False) -> Path:
     sid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     d = sessions_dir() / sid
     d.mkdir(parents=True)
@@ -1027,7 +1028,7 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
     (d / "config.json").write_text(json.dumps(config, indent=1) + "\n", encoding="utf-8")
     info = {"id": sid, "cwd": str(cwd), "project": str(cwd) if project else None,
             "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "interactive": interactive}
-    if not interactive and (owner := os.environ.get("FREEHAND_SESSION")):
+    if goal_policy.inherit_worker(interactive, forked) and (owner := os.environ.get("FREEHAND_SESSION")):
         parent = Path(owner)
         if parent.is_absolute() and parent.parent == d.parent and not osutil.is_link(parent):
             if _header(parent).get("id") == parent.name:
@@ -1035,6 +1036,9 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
                 scope = os.environ.get("FREEHAND_PARENT_GOAL", "")
                 if re.fullmatch(r"[0-9a-f]{32}", scope):
                     info["parent_goal"] = scope
+                    task = os.environ.get(workers.TASK_ENV, "")
+                    if re.fullmatch(goal_tree.ID, task):
+                        info["parent_task"] = task
     if worktree and project:
         info.update(project=str(worktree["project"]), worktree={k: str(worktree.get(k) or "")
                                                                  for k in ("branch", "base")})
@@ -1239,7 +1243,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
         items = _transcript_items(d)
     src = info(d)
     new = create(Path(src.get("cwd") or Path.cwd()), interactive=bool(src.get("interactive", True)),
-                 project=project_path(src) is not None)
+                 project=project_path(src) is not None, forked=True)
     for name in ("config.json", "prompt.md", "snapshots.json"):
         if (d / name).exists():
             shutil.copy2(d / name, new / name)
@@ -1267,6 +1271,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     (new / ".state").mkdir(exist_ok=True)
     meta = {**meta, "status": "idle", "finish_summary": None}
     meta.pop("parent_goal", None)
+    meta.pop("parent_task", None)
     meta.pop("worker_tokens_by_goal", None)
     _atomic_write_json(new / ".state" / "meta.json", meta)
     copy = Agent(new)                               # writes the transcript with its hash and last good copy

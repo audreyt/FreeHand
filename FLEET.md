@@ -44,9 +44,10 @@ SHA-256, not `freehand --version`, to identify an installation.
 
 ## Session goals
 
-Start explicitly with `/goal <objective>`; inspect with `/goal`, stop with `/goal pause`, and resume with
+Start explicitly with `/goal <objective>`; inspect the [task timeline](docs/goal-timeline.md) with `/goal`,
+stop with `/goal pause`, and resume with
 `/goal resume`. A new goal defaults to 32 lead steps. The runtime uses `runtime/goal_policy.py` generated from
-`policy/goals/kernel.bend` (b2r Python emitter `0df6ebe`). Goal completion requires one tool-free sidecar verdict with
+`policy/goals/kernel.bend` (b2r Python emitter `b297a2a`). Goal completion requires one tool-free sidecar verdict with
 cited receipts; the optional next-message suggestion reuses that reply when `next_question` is enabled. Worker token
 totals remain distinct from lead limits. A wheel built for the installed client-only Vibe profile must preserve those
 six client-only files; a source-only wheel is not its replacement.

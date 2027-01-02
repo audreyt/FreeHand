@@ -13,6 +13,7 @@ except ImportError:
 
 
 GOAL_ENV = "FREEHAND_PARENT_GOAL"
+TASK_ENV = "FREEHAND_GOAL_TASK"
 
 
 def _read(path: Path) -> dict[str, Any]:

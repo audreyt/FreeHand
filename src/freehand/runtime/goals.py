@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import goal_policy, workers
+    from . import goal_policy, goal_tree, workers
 except ImportError:  # standalone runtime
-    import goal_policy, workers  # noqa: E402
+    import goal_policy, goal_tree, workers  # noqa: E402
 
-HELP = ("/goal <objective> starts work. /goal shows status, time and tokens. /goal edit revises the objective. "
+HELP = ("/goal <objective> starts work. /goal shows tasks, time and tokens. /goal edit revises the objective. "
         "Use /goal --derive <request> or Create a goal: <request> for agent-defined checks. "
         "/goal pause or Esc stops; /goal resume continues; /goal clear forgets the goal. "
         "Defaults to 32 steps. Optional: /goal --tokens 50000 --steps 300 <objective> or /goal resume --steps unlimited. "
@@ -34,14 +34,17 @@ CREATE = {
 }
 TOOLS = [
     {"type": "function", "name": "get_goal",
-     "description": "Read the goal, time, lead budget and direct worker usage. Worker tokens are separate.",
+     "description": "Read goal, next leaf, checks, receipt IDs, lead budget and separate worker usage.",
      "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}},
     {"type": "function", "name": "update_goal",
-     "description": ("End this goal only after auditing the full objective. Use complete only with current evidence "
-                     "for all requirements, blocked only after the same impasse on three consecutive goal turns, "
+     "description": ("For multi-part work, call alone with status tasks and a batch of check definitions or "
+                     "leaf updates. This cannot change the objective or permissions. Use complete only with evidence "
+                     "for all requirements. For a simple goal with multiple Bash results select the relevant "
+                     "receipt IDs in receipts. Use blocked only after the same impasse on three goal turns, "
                      "or paused only at the user's request. Call alone after tools finish. Never change budgets."),
      "parameters": {"type": "object", "properties": {
-         "status": {"type": "string", "enum": ["complete", "blocked", "paused"]},
+         "status": {"type": "string", "enum": ["complete", "blocked", "paused", "tasks"]},
+         "tasks": goal_tree.TASKS, "receipts": goal_tree.RECEIPTS,
          "reason": {"type": "string", "description": "Brief verification evidence or the specific blocker."}},
          "required": ["status"], "additionalProperties": False}},
 ]
@@ -82,8 +85,13 @@ def prepare(arg: str, saved: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     if (resume and rest) or (derive and rest == "resume"):
         raise ValueError(USAGE)
     if resume or rest == "resume":
-        if saved.get("status") not in RESUMABLE:
+        if not goal_policy.resume_ok(resume or rest == "resume", saved.get("status") in RESUMABLE):
             raise ValueError("No unfinished goal to resume. Use /goal <objective>.")
+        if "timeline" in saved:
+            try:
+                goal_tree.Tree(saved["timeline"])
+            except (ValueError, TypeError, OverflowError) as exc:
+                raise ValueError("Invalid goal task history. Inspect it before resuming.") from exc
         state = dict(saved)
         resume = True
     else:
@@ -151,8 +159,14 @@ def describe(state: dict[str, Any]) -> str:
     if state.get("step_budget"):
         steps += f" ({state.get('run_steps', 0)}/{state['step_budget']} this run)"
     status = state["status"].replace("_", " ")
+    plan = ""
+    if "timeline" in state:
+        try:
+            plan = "\n" + goal_tree.Tree(state["timeline"]).describe(state["status"] == "complete")
+        except (ValueError, TypeError, OverflowError):
+            plan = "\nInvalid goal task history."
     return (f"Goal {status} · {usage(state)} · {steps}\n{objective(state)}"
-            + (f"\n{state['reason']}" if state.get("reason") else ""))
+            + (f"\n{state['reason']}" if state.get("reason") else "") + plan)
 
 
 class Run:
@@ -167,6 +181,7 @@ class Run:
         self.state.pop("review_turn", None)
         self.state.pop("review_hint", None)
         self.evidence_scope = self.state.setdefault("evidence_scope", self.scope)
+        self.tree = goal_tree.Tree(self.state.get("timeline", []))
         self.reviewed = self.superseded = False
         self.state.update(status="active", reason="")
         self.start = agent.meta["turn"]
@@ -177,12 +192,13 @@ class Run:
         self.initial_tokens = workers.tokens(agent.meta)
         self.goal_turn = 1
         self.pending = False
+        self.wait_required = False
         self.outcome: tuple[str, str] | None = None
         self.repeated = 0
         self.last = b""
 
     def tokens_used(self) -> int:
-        return self.prior_tokens + max(0, workers.tokens(self.agent.meta) - self.initial_tokens)
+        return goal_policy.usage(self.prior_tokens, max(0, workers.tokens(self.agent.meta) - self.initial_tokens))
 
     def snapshot(self) -> dict[str, Any]:
         steps = self.agent.meta["turn"] - self.start
@@ -195,7 +211,9 @@ class Run:
         steps, tokens = current.get("step_budget"), current.get("token_budget")
         calls = f"{current['run_steps']:,}" + (f"/{steps:,}" if steps else "")
         used = f"{current['tokens_used']:,}" + (f"/{tokens:,}" if tokens else "")
-        return f"[harness] Goal: {calls} steps this run; {used} lead tokens used. get_goal refreshes the objective."
+        plan = " " + self.tree.summary() if self.tree.events else ""
+        return (f"[harness] Goal: {calls} steps this run; {used} lead tokens used. "
+                f"get_goal refreshes the objective.{plan}")
 
     def token_limit(self) -> tuple[str, str] | None:
         token_limit = self.state.get("token_budget")
@@ -259,8 +277,13 @@ class Run:
         if state.get("deriving"):
             left += (" The user authorizes create_goal. Investigate first, then call it alone with a concrete, "
                      "verifiable objective before implementation. Preserve all scope, constraints and budgets.")
+        if self.tree.events:
+            left += " " + self.tree.summary() + " Use get_goal for the full tree and available receipt IDs."
         return (f"Active goal (goal turn {self.goal_turn}).{left} While get_goal and update_goal are available, "
-                "work toward the full user objective below. A reply alone leaves the goal active. Inspect current "
+                "work toward the full user objective below. For distinct deliverables use update_goal(status=tasks) "
+                "to define checkable leaves. Simple goals need no plan. Bash defaults to the next leaf; use task_id "
+                "for parallel work and pass that ID to workers. Mark leaves done with Bash receipt IDs. "
+                "The last done leaf triggers the final audit. A reply alone leaves the goal active. Inspect current "
                 "evidence against every requirement; call update_goal with status complete only when all are verified. "
                 "Otherwise do useful work. If only managed jobs remain, reply without tools to wait for results. "
                 "Don't poll or restart a live job. A plan alone is not progress. Recheck blockers "
@@ -280,6 +303,8 @@ class Run:
         state = self.snapshot()
         state.pop("persistent_deadline", None)
         if name == "get_goal":
+            state.pop("timeline", None)
+            state["plan"] = self.tree.view(self.agent.review_evidence(self.evidence_scope))
             state["worker_usage"] = workers.usage(self.agent.h, self.agent.meta, state)
             if state.get("token_budget"):
                 state["remaining_tokens"] = max(0, state["token_budget"] - state["tokens_used"])
@@ -297,6 +322,8 @@ class Run:
                 return "Provide only a nonempty objective of at most 8000 characters. Budgets cannot be changed."
             self.state.pop("deriving")
             self.state["criteria"] = checks.strip()
+            # Investigation before the criteria existed is not verification of them.
+            self.evidence_scope = self.state["evidence_scope"] = uuid.uuid4().hex
             self.reset_audit()
             self.record("active", "", "Goal criteria added · /goal to inspect")
             current = self.snapshot()
@@ -307,65 +334,118 @@ class Run:
         if not alone:
             return "Call update_goal alone after inspecting the other results. The goal is still active."
         status = args.get("status")
-        if status not in ("complete", "blocked", "paused") or set(args) - {"status", "reason"}:
-            return "Only complete, blocked or a user-requested pause (paused) is allowed. Do not change the goal."
+        if status == "tasks":
+            return self.update_tasks(args)
+        allowed = {"status", "reason"}
+        if status == "complete" and not self.tree.events:
+            allowed.add("receipts")
+        if status not in ("complete", "blocked", "paused") or set(args) - allowed:
+            return "Use tasks, complete, blocked or a user-requested pause. Do not change budgets or the goal."
         reason = args.get("reason", "")
         if not isinstance(reason, str):
             return "Use a short text reason."
         if status == "complete" and state.get("deriving"):
             return "First call create_goal with the verifiable objective, then complete and verify the work."
-        if status == "complete" and not goal_policy.can_complete(bool(reason.strip()), not bool(self.agent.background_jobs()), not state.get("deriving", False)):
-            return "Provide verification evidence for the original request and the additional criteria."
+        action = self.tree.route(bool(self.agent.background_jobs()))
+        if status == "complete":
+            if not goal_policy.may_review(bool(self.tree.events), action):
+                return "Inspect outstanding results and finish all checks first. " + self.tree.summary()
+            if not goal_policy.can_complete(bool(reason.strip()), action != goal_tree.WAIT, not state.get("deriving")):
+                return "Provide verification evidence for the original request and the additional criteria."
         if self.token_limit() and status != "complete":
             return "Token budget reached. Do not start more work."
-        if status == "blocked" and self.goal_turn < 3:
+        if status == "blocked" and not goal_policy.stop_blocked(bool(self.tree.events), action, self.goal_turn):
             self.pending = True
             return "The goal is still active. Recheck the blocker next turn without repeating unsafe actions."
         if status == "complete":
-            return self.review_completion(reason)
+            return self.review_completion(reason, args.get("receipts"))
         self.outcome = status, " ".join(reason.split())[:1000]
         # A lost connection during the optional final report must not undo an accepted update.
         self.state.update(status=status, reason=self.outcome[1])
         self.agent.save_goal(self.snapshot())
         state.pop("worker_scope", None)
+        state.pop("evidence_scope", None)
+        state.pop("timeline", None)
         return json.dumps({**state, "status": status, "reason": self.outcome[1],
                            "next": "Report the result to the user. No further work or tool calls."}, ensure_ascii=False)
 
-    def review_completion(self, claim: str) -> str:
+    def update_tasks(self, args: dict[str, Any]) -> str:
+        if not goal_policy.may_update(not self.state.get("deriving"), bool(self.token_limit()),
+                                      set(args) == {"status", "tasks"}):
+            return "Define criteria first and send only status=tasks and tasks within the goal budget."
+        try:
+            observations = self.agent.review_evidence(self.evidence_scope)
+            tree = self.tree.updated(args["tasks"], observations)
+        except (TypeError, ValueError, OverflowError) as exc:
+            return "Task batch rejected: " + str(exc)
+        # Background jobs remain pending even between process exit and delivery to the model.
+        action = tree.route(bool(self.agent._background))
+        if action == goal_tree.WAIT and tree.next is None:
+            self.wait_required = True
+            return "Inspect outstanding background results before submitting the last check again."
+        # Publish one complete projection; the transcript and generic journal are not restart authority.
+        self.tree = tree
+        self.state["timeline"] = tree.events
+        self.record("active", "", tree.summary())
+        if goal_policy.may_review(True, action):
+            return self.review_completion("All task checks submitted. Verify against the full original objective.")
+        return json.dumps(tree.view(observations), ensure_ascii=False)
+
+    def review_completion(self, claim: str, ids: list | None = None) -> str:
         a = self.agent
-        self.reviewed = True
         packet = {"objective": self.state["objective"], "criteria": self.state.get("criteria", ""),
                   "claim": claim[:1000], "observations": {},
                   "want_suggestion": a.cfg.get("next_question") is True}
-        original = (self.scope, self.evidence_scope, packet["objective"], packet["criteria"])
+        original = (self.scope, self.evidence_scope, packet["objective"], packet["criteria"], self.tree.events)
         budget = not (self.limit() or a._budget_stop())
         result = {}
-        self.record("checking", "Review requested.", "Checking goal evidence")
         if budget:
             try:
                 from freehand.suggestions import review_goal, review_observations
-                packet["observations"] = review_observations(a, self.evidence_scope)
+                observations = review_observations(a, self.evidence_scope)
+                if goal_policy.needs_ids(bool(self.tree.events), ids is not None, len(observations)):
+                    return "Select receipt IDs in receipts for the objective. get_goal lists the available IDs."
+                packet["observations"], checks = self.tree.audit(observations, ids)
+                if checks:
+                    packet["checks"] = checks
+            except (ImportError, OSError, ValueError):
+                packet["observations"] = {}
+        self.reviewed = True
+        self.record("checking", "Review requested.", "Checking goal evidence")
+        if packet["observations"]:
+            try:
+                a._check_cancel()
                 result = review_goal(a, packet)
             except Exception:  # A missing transport, timeout or malformed verdict never approves the lead's claim.
                 result = {}
         with a._cancel_lock:
             a._check_cancel()
             saved = a.read_goal()
-            fresh = (saved.get("worker_scope"), saved.get("evidence_scope"), saved.get("objective"),
-                     saved.get("criteria", "")) == original and saved.get("status") == "checking"
+            current = (saved.get("worker_scope"), saved.get("evidence_scope"), saved.get("objective"),
+                       saved.get("criteria", ""), saved.get("timeline", []))
+            fresh = current == original and saved.get("status") == "checking"
             if not fresh:
                 self.superseded = True
                 raise ValueError("Goal changed during review.")
             cited = set(result.get("receipts", []))
-            passed = goal_policy.review_pass(fresh, result.get("verdict") == "pass",
-                                             bool(cited) and cited <= set(packet["observations"]),
-                                             budget and not bool(self.token_limit() or a._budget_stop()))
+            missing = self.tree.uncovered(packet["observations"], cited)
+            reviewed = goal_policy.review_pass(fresh, result.get("verdict") == "pass",
+                                               bool(cited) and cited <= set(packet["observations"]),
+                                               budget and not bool(self.token_limit() or a._budget_stop()))
+            passed = goal_policy.accept(not missing, reviewed)
             status = "complete" if passed else "pending_review"
             why = result.get("reason", "Review unavailable; completion was not verified.")
             if not budget or self.token_limit() or a._budget_stop():
                 why = "Review budget exhausted."
             elif not passed and result.get("verdict") == "pass":
                 why = "Review did not cite matching runtime receipts."
+            if self.tree.events and missing and result:
+                # An incomplete audit never authorizes a retry. Reopen only the uncited checks for a human resume.
+                why += " Missing citations: " + ", ".join(missing)
+                batch = [{"id": key, "status": goal_tree.ACTIVE, "note": "Review needs new evidence."}
+                         for key in missing]
+                self.tree = goal_tree.Tree([*self.tree.events, batch])
+                self.state["timeline"] = self.tree.events
             hint = result.get("suggestion", "") if passed or result.get("verdict") == "pending" else ""
             self.outcome = status, why
             self.state.update(status=status, reason=why, review_hint=hint)
@@ -389,13 +469,16 @@ class Run:
         """Catch unchanged failures and repeated non-actions. Successful polls of live work may look identical."""
         if results:
             if any(re.search(r"\[exit 0(?:, [\d.]+s|; recorded output unavailable)\]$", out) for _, out in results):
-                self.repeated = 0
+                self.repeated = goal_policy.strikes(True, False, self.repeated)
                 return False
-            evidence = [(cmd, re.sub(r", [\d.]+s\]$", "]", out)) for cmd, out in results]
+            # Keep the task (different assignments are not retries), not the unique transport ID.
+            frame = r"^(\[goal task [^ ]+) · receipt t[0-9]+_c[0-9]+\]\n"
+            evidence = [(cmd, re.sub(r", [\d.]+s\]$", "]", re.sub(frame, r"\1]\n", out)))
+                        for cmd, out in results]
             key = json.dumps(evidence)
         else:
             key = " ".join(reply.casefold().split())
         digest = hashlib.sha256(key.encode()).digest()
-        self.repeated = self.repeated + 1 if digest == self.last else 1
+        self.repeated = goal_policy.strikes(False, digest == self.last, self.repeated)
         self.last = digest
-        return self.repeated >= 3
+        return goal_policy.stall(self.repeated)

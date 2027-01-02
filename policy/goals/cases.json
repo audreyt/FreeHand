@@ -235,5 +235,635 @@
       true
     ],
     "expected": true
+  },
+  {
+    "fn": "split",
+    "args": [
+      true,
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "split",
+    "args": [
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "split",
+    "args": [
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "shape",
+    "args": [
+      0,
+      1
+    ],
+    "expected": false
+  },
+  {
+    "fn": "shape",
+    "args": [
+      3,
+      0
+    ],
+    "expected": true
+  },
+  {
+    "fn": "shape",
+    "args": [
+      1,
+      5
+    ],
+    "expected": false
+  },
+  {
+    "fn": "change",
+    "args": [
+      false,
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "change",
+    "args": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "change",
+    "args": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "change",
+    "args": [
+      true,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "change",
+    "args": [
+      true,
+      false,
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "binding",
+    "args": [
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "binding",
+    "args": [
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "binding",
+    "args": [
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "binding",
+    "args": [
+      true,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "covered",
+    "args": [
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "covered",
+    "args": [
+      true,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "prefer",
+    "args": [
+      false,
+      0,
+      false,
+      false,
+      2,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "prefer",
+    "args": [
+      true,
+      0,
+      false,
+      false,
+      2,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "prefer",
+    "args": [
+      false,
+      1,
+      true,
+      false,
+      1,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "prefer",
+    "args": [
+      false,
+      1,
+      true,
+      false,
+      1,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "route",
+    "args": [
+      false,
+      true,
+      false
+    ],
+    "expected": 1
+  },
+  {
+    "fn": "route",
+    "args": [
+      false,
+      true,
+      true
+    ],
+    "expected": 2
+  },
+  {
+    "fn": "route",
+    "args": [
+      false,
+      false,
+      false
+    ],
+    "expected": 0
+  },
+  {
+    "fn": "route",
+    "args": [
+      true,
+      false,
+      false
+    ],
+    "expected": 3
+  },
+  {
+    "fn": "credit",
+    "args": [
+      3,
+      100
+    ],
+    "expected": 300
+  },
+  {
+    "fn": "credit",
+    "args": [
+      3,
+      0
+    ],
+    "expected": 0
+  },
+  {
+    "fn": "share",
+    "args": [
+      300,
+      4
+    ],
+    "expected": 75
+  },
+  {
+    "fn": "share",
+    "args": [
+      100,
+      3
+    ],
+    "expected": 33
+  },
+  {
+    "fn": "share",
+    "args": [
+      100,
+      4
+    ],
+    "expected": 25
+  },
+  {
+    "fn": "resume_ok",
+    "args": [
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "resume_ok",
+    "args": [
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "may_review",
+    "args": [
+      true,
+      1
+    ],
+    "expected": false
+  },
+  {
+    "fn": "may_review",
+    "args": [
+      true,
+      0
+    ],
+    "expected": true
+  },
+  {
+    "fn": "may_review",
+    "args": [
+      false,
+      1
+    ],
+    "expected": true
+  },
+  {
+    "fn": "may_review",
+    "args": [
+      false,
+      3
+    ],
+    "expected": false
+  },
+  {
+    "fn": "assign",
+    "args": [
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "assign",
+    "args": [
+      true,
+      false,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "patch",
+    "args": [
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "patch",
+    "args": [
+      false,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "priority",
+    "args": [
+      false,
+      0,
+      4
+    ],
+    "expected": 4
+  },
+  {
+    "fn": "priority",
+    "args": [
+      true,
+      1,
+      3
+    ],
+    "expected": 1
+  },
+  {
+    "fn": "accept",
+    "args": [
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "accept",
+    "args": [
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "accept",
+    "args": [
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "usage",
+    "args": [
+      31,
+      2
+    ],
+    "expected": 33
+  },
+  {
+    "fn": "usage",
+    "args": [
+      19,
+      0
+    ],
+    "expected": 19
+  },
+  {
+    "fn": "epoch",
+    "args": [
+      true,
+      1,
+      7
+    ],
+    "expected": 7
+  },
+  {
+    "fn": "epoch",
+    "args": [
+      false,
+      1,
+      7
+    ],
+    "expected": 1
+  },
+  {
+    "fn": "group",
+    "args": [
+      true,
+      false,
+      false
+    ],
+    "expected": 3
+  },
+  {
+    "fn": "group",
+    "args": [
+      false,
+      false,
+      true
+    ],
+    "expected": 2
+  },
+  {
+    "fn": "group",
+    "args": [
+      false,
+      true,
+      true
+    ],
+    "expected": 1
+  },
+  {
+    "fn": "group",
+    "args": [
+      false,
+      false,
+      false
+    ],
+    "expected": 0
+  },
+  {
+    "fn": "stop_blocked",
+    "args": [
+      true,
+      1,
+      3
+    ],
+    "expected": false
+  },
+  {
+    "fn": "stop_blocked",
+    "args": [
+      true,
+      2,
+      3
+    ],
+    "expected": true
+  },
+  {
+    "fn": "stop_blocked",
+    "args": [
+      false,
+      1,
+      2
+    ],
+    "expected": false
+  },
+  {
+    "fn": "inherit_worker",
+    "args": [
+      false,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "inherit_worker",
+    "args": [
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "inherit_worker",
+    "args": [
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "may_update",
+    "args": [
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "may_update",
+    "args": [
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "may_update",
+    "args": [
+      true,
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "needs_ids",
+    "args": [
+      false,
+      false,
+      2
+    ],
+    "expected": true
+  },
+  {
+    "fn": "needs_ids",
+    "args": [
+      false,
+      false,
+      1
+    ],
+    "expected": false
+  },
+  {
+    "fn": "needs_ids",
+    "args": [
+      false,
+      true,
+      33
+    ],
+    "expected": false
+  },
+  {
+    "fn": "needs_ids",
+    "args": [
+      true,
+      false,
+      33
+    ],
+    "expected": false
+  },
+  {
+    "fn": "strikes",
+    "args": [
+      false,
+      false,
+      2
+    ],
+    "expected": 1
+  },
+  {
+    "fn": "strikes",
+    "args": [
+      true,
+      true,
+      2
+    ],
+    "expected": 0
+  },
+  {
+    "fn": "strikes",
+    "args": [
+      false,
+      true,
+      2
+    ],
+    "expected": 3
+  },
+  {
+    "fn": "stall",
+    "args": [
+      3
+    ],
+    "expected": true
+  },
+  {
+    "fn": "stall",
+    "args": [
+      2
+    ],
+    "expected": false
   }
 ]

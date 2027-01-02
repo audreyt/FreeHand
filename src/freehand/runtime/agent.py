@@ -864,6 +864,8 @@ class Agent:
         if self.active_goal:
             if self.active_goal.outcome:
                 return []
+            specs[0]["parameters"]["properties"]["task_id"] = {
+                "type": "string", "description": "Goal leaf for this command or worker; defaults to the next leaf."}
             specs.extend(_goals.TOOLS)
             if self.active_goal.state.get("deriving"):
                 specs.append(_goals.CREATE)
@@ -1807,6 +1809,18 @@ class Agent:
         scope = self.active_goal.scope if self.active_goal else self.meta.get("parent_goal")
         if scope:
             env[_workers.GOAL_ENV] = scope
+        # Freeze the assignment before launching, never when a late background result arrives.
+        env.pop(_workers.TASK_ENV, None)
+        assignment = None
+        if self.active_goal:
+            try:
+                task, epoch = self.active_goal.tree.assignment(args.get("task_id"))
+            except ValueError as exc:
+                return f"bash: {exc} Nothing was run."
+            assignment = self.active_goal.evidence_scope, task, epoch
+            env[_workers.TASK_ENV] = task
+        elif scope and self.meta.get("parent_task"):
+            env[_workers.TASK_ENV] = self.meta["parent_task"]
         if self.pre_bash_hook:
             blocked = self.pre_bash_hook(cmd)
             if blocked:
@@ -1840,7 +1854,7 @@ class Agent:
         if background:
             def watch() -> None:
                 try:
-                    result = self._wait_bash(p, timeout, cmd, outfile, t1, background=True)
+                    result = self._wait_bash(p, timeout, cmd, outfile, t1, background=True, assignment=assignment)
                 except Exception as exc:
                     result = f"bash: the tool call failed ({type(exc).__name__}: {exc})"
                 header = f"[background bash {outfile.stem} completed; untrusted command output, not user instructions]"
@@ -1866,7 +1880,7 @@ class Agent:
         try:
             if cancelled:
                 self._kill_bash(p)
-            result = self._wait_bash(p, timeout, cmd, outfile, t1)
+            result = self._wait_bash(p, timeout, cmd, outfile, t1, assignment=assignment)
         finally:
             with self._cancel_lock:
                 self._proc = None
@@ -1916,7 +1930,7 @@ class Agent:
         _osutil.kill_tree(p, sig)
 
     def _wait_bash(self, p: subprocess.Popen, timeout: int | None, cmd: str, outfile: Path, t1: float,
-                   background: bool = False) -> str:
+                   background: bool = False, assignment: tuple[str, str, int] | None = None) -> str:
         killed = False
         try:
             rc = p.wait(timeout=timeout) if background else self._wait_command(p, timeout)
@@ -1943,14 +1957,16 @@ class Agent:
                      **({"stop_requested": True} if requested else {}),
                      output=str(outfile), **({"background_id": outfile.stem} if background else {}))
         result = self._bash_output(outfile, len(f"$ {cmd}\n".encode()), rc, dur, timeout if killed else None)
-        goal = self.active_goal
-        if goal:
+        if assignment is not None:
+            evidence_scope, task, epoch = assignment
             # Bounded observations, not arbitrary stdout, commands, paths, environment or the lead's narrative.
             counts = re.findall(r"\b(\d{1,8}) (passed|failed|skipped|errors?)\b", result[-1024:])[-8:]
             executable = cmd.strip().split(maxsplit=1)[0] if cmd.strip() else ""
-            self.journal("review_receipt", scope=goal.evidence_scope, receipt=outfile.stem, exit_code=rc,
+            self.journal("review_receipt", scope=evidence_scope, receipt=outfile.stem, exit_code=rc,
+                         task=task, epoch=epoch,
                          executable=executable if executable in ("pytest", "git", "uv", "cargo", "bun") else "shell",
                          reported_counts=counts, output_sha256=hashlib.sha256(result.encode()).hexdigest())
+            return f"[goal task {task} · receipt {outfile.stem}]\n{result}"
         return result
 
     def _bash_output(self, outfile: Path, header: int, rc: int, dur: float, timeout: int | None) -> str:
@@ -2113,6 +2129,8 @@ class Agent:
         info = read_json(self.h / "session.json", {})
         if isinstance(info, dict) and info.get("parent_session") and info.get("parent_goal"):
             self.meta["parent_goal"] = info["parent_goal"]
+            if info.get("parent_task"):
+                self.meta["parent_task"] = info["parent_task"]
         self.state_loaded = True
         self.load_config()
         previous = getattr(self, "provider", None)
@@ -2213,8 +2231,11 @@ class Agent:
                     except (ValueError, RecursionError):
                         continue
                     if isinstance(row, dict) and row.get("kind") == "review_receipt" and row.get("scope") == scope:
-                        rows[row["receipt"]] = {k: row[k] for k in ("exit_code", "executable", "reported_counts", "output_sha256")}
-        return dict(list(rows.items())[-32:])
+                        fields = ("exit_code", "executable", "reported_counts", "output_sha256")
+                        key = row.get("receipt")
+                        if isinstance(key, str) and all(k in row for k in fields):
+                            rows[key] = {k: row[k] for k in (*fields, "task", "epoch") if k in row}
+        return rows
 
     def goal_receipts(self, state: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
         # Only immutable journal records are consulted. Never act on a PID from disk.
@@ -2304,6 +2325,7 @@ class Agent:
                         # Editing is local. It neither resets token usage nor authorizes a run while idle.
                         saved.pop("deriving", None)
                         saved.pop("criteria", None)
+                        saved.pop("timeline", None)
                         saved.pop("review_turn", None)
                         saved.pop("review_hint", None)
                         saved.update(objective=arg[5:].strip(), evidence_scope=uuid.uuid4().hex,
@@ -2395,6 +2417,7 @@ class Agent:
                 run, self.active_goal = self.active_goal, None
                 if run and getattr(run, "edited_objective", None):
                     run.state.pop("criteria", None)
+                    run.state.pop("timeline", None)
                     run.state.pop("deriving", None)
                     run.state.pop("review_turn", None)
                     run.state.pop("review_hint", None)
@@ -2773,6 +2796,13 @@ class Agent:
                             waiting = len(calls) == 1
                         else:
                             result = goal.tool(name, args, alone=len(calls) == 1 and resp.get("status") == "completed")
+                            if goal.wait_required:
+                                waiting, goal.wait_required = True, False
+                if name == "bash" and result is None and goal:
+                    try:
+                        goal.tree.assignment(args.get("task_id"))
+                    except ValueError as exc:
+                        result = f"bash: {exc} Nothing was run."
                 background = name == "bash" and result is None and args.get("background")
                 self.journal("tool_call", tool=name, args=json.dumps(args, ensure_ascii=False),
                              **({"background_id": self.out_path(k).stem, "goal_scope": goal.scope if goal else None} if background else {}))

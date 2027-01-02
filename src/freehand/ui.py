@@ -1,3 +1,4 @@
+# not Bend: upstream Freehand terminal footer display.
 """Interactive terminal session and the activity display shared with headless runs.
 
 The display is an observer on the runtime: it never changes what the model sees. What happened scrolls up as items:
@@ -1842,6 +1843,8 @@ class Interactive:
         if run:
             tokens = run.snapshot()["tokens_used"]
             budget = run.state.get("token_budget")
+            if run.tree.events:
+                head += f" · tasks {run.tree.percent}%"
             head += f" · goal {kfmt(tokens)}" + (f"/{kfmt(budget)}" if budget else "")
         return head, self.context_level(), tail
 
