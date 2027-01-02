@@ -1112,7 +1112,7 @@ class Renderer:
             self.tool_file, self._tail = data.get("output"), (None, [])
             self.tool_start(data["name"], data["args"])
         elif kind == "tool_end":
-            self.tool_end(data["name"], data["args"], str(data["result"]))
+            self.tool_end(data["name"], data["args"], str(data["result"]), accepted=data.get("ok", False))
         elif kind == "goal":
             self.settle()
             self.notice(data["note"], "warn" if data["status"] in ("blocked", "paused") else "dim")
@@ -1312,7 +1312,7 @@ class Renderer:
         if name == "bash":
             self.spinner.start("running")
 
-    def tool_end(self, name: str, args: dict[str, Any], result: str) -> None:
+    def tool_end(self, name: str, args: dict[str, Any], result: str, *, accepted: bool = False) -> None:
         self.spinner.stop()
         started = self.phase_t0
         self.tool, self.phase, self.phase_t0 = None, "thinking", time.time()
@@ -1340,7 +1340,7 @@ class Renderer:
             self.output_lines(body, "" if self.live or ok else status)
             self.last_output = (head, result)
         else:
-            self.result(name, args, False, result.splitlines()[:3])
+            self.result(name, args, accepted, result.splitlines()[:3])
 
     def end_group(self) -> None:
         """The run of commands is over: it becomes its summary line (printed now where it could not be drawn live)."""

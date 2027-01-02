@@ -224,3 +224,73 @@ law third_failure_stalls:
   {K.stall(K.strikes(False{}, True{}, 2n)) == True{} : Bool}
 law second_failure_does_not_stall:
   {K.stall(K.strikes(False{}, True{}, 1n)) == False{} : Bool}
+
+# Responses clients can fill every optional field. Empty is not an unknown leaf.
+law empty_uses_next:
+  {K.use_next(False{}, True{}) == True{} : Bool}
+law omitted_uses_next:
+  {K.use_next(True{}, False{}) == True{} : Bool}
+law named_never_falls_back:
+  {K.use_next(False{}, False{}) == False{} : Bool}
+law dense_batch:
+  {K.batch_fields(True{}, True{}, True{}) == True{} : Bool}
+law unknown_fields_rejected:
+  for explanation: Bool
+  for clean: Bool
+  {K.batch_fields(False{}, explanation, clean) == False{} : Bool}
+law no_global_evidence_on_tasks:
+  for known: Bool
+  for explanation: Bool
+  {K.batch_fields(known, explanation, False{}) == False{} : Bool}
+law active_definition:
+  {K.initial(1n, True{}, True{}) == True{} : Bool}
+law pending_definition:
+  {K.initial(0n, True{}, True{}) == True{} : Bool}
+law no_start_done:
+  for note: Bool
+  for clean: Bool
+  {K.initial(3n, note, clean) == False{} : Bool}
+law no_attach_on_declare:
+  for state: Nat
+  for note: Bool
+  {K.initial(state, note, False{}) == False{} : Bool}
+law no_invalid_note:
+  {K.initial(0n, False{}, True{}) == False{} : Bool}
+law same_definition_echo:
+  {K.echo(True{}, True{}, True{}, True{}) == True{} : Bool}
+law check_stays_fixed:
+  for parent: Bool
+  for weight: Bool
+  for priority: Bool
+  {K.echo(False{}, parent, weight, priority) == False{} : Bool}
+law weight_stays_fixed:
+  {K.echo(True{}, True{}, False{}, True{}) == False{} : Bool}
+law priority_stays_fixed:
+  {K.echo(True{}, True{}, True{}, False{}) == False{} : Bool}
+law parent_stays_fixed:
+  {K.echo(True{}, False{}, True{}, True{}) == False{} : Bool}
+law show_successful_goal:
+  {K.display_ok(True{}, True{}) == True{} : Bool}
+law real_errors_still_visible:
+  for known: Bool
+  {K.display_ok(known, False{}) == False{} : Bool}
+law unknown_tool_not_accepted:
+  for acknowledged: Bool
+  {K.display_ok(False{}, acknowledged) == False{} : Bool}
+law root_allows_selection:
+  {K.end_fields(True{}, True{}, False{}) == True{} : Bool}
+law empty_end_fields_ok:
+  {K.end_fields(True{}, False{}, True{}) == True{} : Bool}
+law no_tasks_during_close:
+  for root: Bool
+  for clean: Bool
+  {K.end_fields(False{}, root, clean) == False{} : Bool}
+law no_new_ids_during_pause:
+  {K.end_fields(True{}, False{}, False{}) == False{} : Bool}
+
+law empty_parent_is_root:
+  {K.default_parent(False{}, True{}) == True{} : Bool}
+law omitted_parent_is_root:
+  {K.default_parent(True{}, False{}) == True{} : Bool}
+law unknown_parent_must_resolve:
+  {K.default_parent(False{}, False{}) == False{} : Bool}

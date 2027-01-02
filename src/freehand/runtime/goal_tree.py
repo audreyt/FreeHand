@@ -19,8 +19,10 @@ RECEIPTS = {'type': 'array', 'items': {'type': 'string'}, 'description': 'Bash r
 TASKS = {
     'type': 'array',
     'description': ('One atomic batch. Define siblings together, parents first: id, check, optional parent (root), '
-                    'weight (1), priority (0 highest to 4, inherited). Split unfinished leaves only. For existing '
-                    'leaves send id, status, note and, for done only, receipts. Reopen done with active to recheck.'),
+                    'weight (1), priority (0 highest to 4, inherited). Initially pending or active, no receipts. '
+                    'Split unfinished leaves only. For existing '
+                    'leaves send id, status, note and, for done only, receipts. Omit definition fields or repeat '
+                    'their exact values. Reopen done with active to recheck.'),
     'items': {'type': 'object', 'properties': {
         'id': {'type': 'string', 'pattern': '^' + ID + '$'}, 'check': {'type': 'string'},
         'parent': {'type': 'string'}, 'weight': {'type': 'integer', 'minimum': 1},
@@ -35,7 +37,7 @@ def _text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _ids(ids: Any) -> bool:
+def valid_ids(ids: Any) -> bool:
     return isinstance(ids, list) and all(_text(i) for i in ids) and len(set(ids)) == len(ids)
 
 
@@ -111,7 +113,7 @@ class Tree:
                 source.pop('note', None)
             else:
                 status, ids = item.get('status'), item.get('receipts', [])
-                if not isinstance(status, str) or policy.phase(status) >= 4 or not _ids(ids):
+                if not isinstance(status, str) or policy.phase(status) >= 4 or not valid_ids(ids):
                     raise ValueError('Invalid task status or receipt list.')
                 if not policy.change(key not in self.children, status == DONE, bool(ids), _text(item.get('note'))):
                     raise ValueError('Change only leaves, with a note and receipts exactly when done.')
@@ -148,7 +150,8 @@ class Tree:
         return '\n'.join(lines)
 
     def assignment(self, requested: Any) -> tuple[str, int]:
-        row = self.next if requested is None else self.nodes.get(requested) if isinstance(requested, str) else None
+        default = policy.use_next(requested is None, requested == '')
+        row = self.next if default else self.nodes.get(requested) if isinstance(requested, str) else None
         if not row or not policy.assign(row['id'] not in self.children, row['status'] == DONE,
                                         row['status'] == BLOCKED):
             raise ValueError('Use an open leaf task_id. Reopen a blocked or done leaf with active first.')
@@ -168,9 +171,45 @@ class Tree:
         return {'percent': self.percent, 'tasks': list(self.nodes.values())[1:], 'available': available,
                 'action': ACTIONS[self.route()], 'next': self.next and self.next['id']}
 
+    def _wire_batches(self, batch: list) -> list[list]:
+        """Read sparse and provider-filled rows; persist only the original split/change event vocabulary."""
+        if not isinstance(batch, list) or not batch:
+            raise ValueError('Provide a nonempty tasks array.')
+        rows, starts = [], []
+        for item in batch:
+            if not isinstance(item, dict) or not isinstance(item.get('id'), str):
+                raise ValueError('Expected an object with a string task id.')
+            if set(item) - TASKS['items']['properties'].keys():
+                raise ValueError('Unknown field in task row.')
+            key = item['id']
+            old = self.nodes.get(key)
+            if old is None:
+                status, note = item.get('status', PENDING), item.get('note', '')
+                if not isinstance(status, str) or not policy.initial(
+                        policy.phase(status), isinstance(note, str), item.get('receipts', []) == []):
+                    raise ValueError('Start new checks as pending or active without receipts.')
+                rows.append({k: v for k, v in item.items() if k not in ('status', 'note', 'receipts')})
+                if policy.default_parent('parent' not in item, item.get('parent') == ''):
+                    rows[-1].pop('parent', None)
+                if status == ACTIVE or note.strip():
+                    starts.append(dict(id=key, status=status, note=note if note.strip() else 'Marked active.'))
+                continue
+            # An update may echo a definition, not replace it. Do not let False equal priority 0 or True equal 1.
+            weight, level = item.get('weight', old['weight']), item.get('priority', old['priority'])
+            if not policy.echo(item.get('check', '') in ('', old.get('check')),
+                               item.get('parent', '') in ('', old['parent']),
+                               type(weight) is int and weight == old['weight'],
+                               type(level) is int and level == old['priority']):
+                raise ValueError(f'Cannot change check, parent, weight or priority of {key}. Omit or echo them.')
+            rows.append({k: v for k, v in item.items() if k in ('id', 'status', 'note', 'receipts')})
+        # A group never takes a model-supplied status. Only its children determine it.
+        parents = {r['parent'] for r in rows if isinstance(r.get('parent'), str)}
+        starts = [r for r in starts if r['id'] not in parents]
+        return [rows, starts] if starts else [rows]
+
     def updated(self, batch: list, evidence: dict) -> Tree:
         # Validate on an unpublished projection; a bad final row cannot leave a partial split on disk.
-        tree = Tree([*self.events, batch])
+        tree = Tree([*self.events, *self._wire_batches(batch)])
         for row in tree.leaves():
             if not all(tree.matches(row, evidence.get(key, {})) for key in row['receipts']):
                 raise ValueError(f"Missing or stale receipt for {row['id']}. Use get_goal to see available IDs.")
@@ -181,7 +220,7 @@ class Tree:
         if not self.events:
             if ids is None:
                 return observations, []
-            if not _ids(ids) or not ids or any(key not in observations for key in ids):
+            if not valid_ids(ids) or not ids or any(key not in observations for key in ids):
                 raise ValueError('Unknown root receipt.')
             return {key: observations[key] for key in ids}, []
         selected = {}

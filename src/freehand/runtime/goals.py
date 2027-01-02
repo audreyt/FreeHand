@@ -38,7 +38,8 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}},
     {"type": "function", "name": "update_goal",
      "description": ("For multi-part work, call alone with status tasks and a batch of check definitions or "
-                     "leaf updates. This cannot change the objective or permissions. Use complete only with evidence "
+                     "leaf updates. Put receipt IDs on done leaves, not at the top level. Omit unused fields. "
+                     "This cannot change the objective or permissions. Use complete only with evidence "
                      "for all requirements. For a simple goal with multiple Bash results select the relevant "
                      "receipt IDs in receipts. Use blocked only after the same impasse on three goal turns, "
                      "or paused only at the user's request. Call alone after tools finish. Never change budgets."),
@@ -49,6 +50,18 @@ TOOLS = [
          "required": ["status"], "additionalProperties": False}},
 ]
 TOOL_NAMES = tuple(tool["name"] for tool in (*TOOLS, CREATE))
+
+
+class Reply(str):
+    """A structured goal reply, distinct from plain-text rejections until the observer gets the result."""
+
+
+def _reply(data: dict) -> Reply:
+    return Reply(json.dumps(data, ensure_ascii=False))
+
+
+def result_ok(name: str, result: str) -> bool:
+    return goal_policy.display_ok(name in TOOL_NAMES, isinstance(result, Reply))
 
 
 def argument(text: str) -> str | None:
@@ -310,7 +323,7 @@ class Run:
                 state["remaining_tokens"] = max(0, state["token_budget"] - state["tokens_used"])
             state.pop("evidence_scope", None)
             state.pop("worker_scope", None)
-            return json.dumps(state, ensure_ascii=False)
+            return _reply(state)
         if name == "create_goal":
             if not state.get("deriving"):
                 return "No authorization to create or replace a goal. Continue with the existing objective."
@@ -330,17 +343,20 @@ class Run:
             current.pop("evidence_scope", None)
             current.pop("worker_scope", None)
             current.pop("persistent_deadline", None)
-            return json.dumps(current, ensure_ascii=False)
+            return _reply(current)
         if not alone:
             return "Call update_goal alone after inspecting the other results. The goal is still active."
         status = args.get("status")
         if status == "tasks":
             return self.update_tasks(args)
-        allowed = {"status", "reason"}
-        if status == "complete" and not self.tree.events:
-            allowed.add("receipts")
-        if status not in ("complete", "blocked", "paused") or set(args) - allowed:
+        if status not in ("complete", "blocked", "paused") or set(args) - {"status", "reason", "tasks", "receipts"}:
             return "Use tasks, complete, blocked or a user-requested pause. Do not change budgets or the goal."
+        ids = args.get("receipts", [])
+        if not goal_policy.end_fields(args.get("tasks", []) == [], status == "complete" and not self.tree.events,
+                                      ids == []):
+            return "Use status=tasks for task rows. Only an implicit root can take top-level completion receipts."
+        if not goal_tree.valid_ids(ids):
+            return "Use an array of distinct receipt IDs."
         reason = args.get("reason", "")
         if not isinstance(reason, str):
             return "Use a short text reason."
@@ -358,7 +374,7 @@ class Run:
             self.pending = True
             return "The goal is still active. Recheck the blocker next turn without repeating unsafe actions."
         if status == "complete":
-            return self.review_completion(reason, args.get("receipts"))
+            return self.review_completion(reason, ids or None)
         self.outcome = status, " ".join(reason.split())[:1000]
         # A lost connection during the optional final report must not undo an accepted update.
         self.state.update(status=status, reason=self.outcome[1])
@@ -366,13 +382,21 @@ class Run:
         state.pop("worker_scope", None)
         state.pop("evidence_scope", None)
         state.pop("timeline", None)
-        return json.dumps({**state, "status": status, "reason": self.outcome[1],
-                           "next": "Report the result to the user. No further work or tool calls."}, ensure_ascii=False)
+        return _reply({**state, "status": status, "reason": self.outcome[1],
+                       "next": "Report the result to the user. No further work or tool calls."})
 
     def update_tasks(self, args: dict[str, Any]) -> str:
-        if not goal_policy.may_update(not self.state.get("deriving"), bool(self.token_limit()),
-                                      set(args) == {"status", "tasks"}):
-            return "Define criteria first and send only status=tasks and tasks within the goal budget."
+        known = "tasks" in args and set(args) <= {"status", "tasks", "reason", "receipts"}
+        valid = goal_policy.batch_fields(known, isinstance(args.get("reason", ""), str), args.get("receipts", []) == [])
+        spent = bool(self.token_limit())
+        if not goal_policy.may_update(not self.state.get("deriving"), spent, valid):
+            if self.state.get("deriving"):
+                return "First call create_goal with the verifiable objective."
+            if spent:
+                return "Token budget reached. Do not start more work."
+            if not known:
+                return "Task batch rejected: supply tasks and no unknown fields. Budgets cannot be changed."
+            return "Task batch rejected: reason must be text. Put receipts on done leaves only."
         try:
             observations = self.agent.review_evidence(self.evidence_scope)
             tree = self.tree.updated(args["tasks"], observations)
@@ -389,7 +413,7 @@ class Run:
         self.record("active", "", tree.summary())
         if goal_policy.may_review(True, action):
             return self.review_completion("All task checks submitted. Verify against the full original objective.")
-        return json.dumps(tree.view(observations), ensure_ascii=False)
+        return _reply(tree.view(observations))
 
     def review_completion(self, claim: str, ids: list | None = None) -> str:
         a = self.agent
@@ -450,7 +474,7 @@ class Run:
             self.outcome = status, why
             self.state.update(status=status, reason=why, review_hint=hint)
             a.save_goal(self.snapshot())
-        return json.dumps({"status": status, "reason": why}, ensure_ascii=False)
+        return _reply({"status": status, "reason": why})
 
     def continue_work(self) -> None:
         self.goal_turn += 1

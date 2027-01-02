@@ -105,3 +105,26 @@ def strikes(success: Bool, same: Bool, previous: Nat) -> Nat:
 
 def stall(failures: Nat) -> Bool:
   Nat.is_ge(failures, 3n)
+
+# Decode provider-filled optionals before recording canonical v2 events.
+def use_next(omitted: Bool, empty: Bool) -> Bool:
+  omitted || empty
+
+def batch_fields(known: Bool, text: Bool, clean: Bool) -> Bool:
+  known && (text && clean)
+
+# A declaration can name pending or active work but can never carry a completion claim.
+def initial(state: Nat, text: Bool, clean: Bool) -> Bool:
+  Nat.is_le(state, 1n) && (text && clean)
+
+def echo(check: Bool, parent: Bool, weight: Bool, rank: Bool) -> Bool:
+  check && (parent && (weight && rank))
+
+def display_ok(goal_tool: Bool, acknowledged: Bool) -> Bool:
+  goal_tool && acknowledged
+
+def end_fields(no_tasks: Bool, root_claim: Bool, empty_ids: Bool) -> Bool:
+  no_tasks && (root_claim || empty_ids)
+
+def default_parent(omitted: Bool, empty: Bool) -> Bool:
+  use_next(omitted, empty)

@@ -1,3 +1,4 @@
+# not Bend: Freehand web observer for runtime events.
 """A session driven by a program instead of the terminal interface: the web and desktop interface (server.py).
 
 A Controller owns one session's Agent. It runs each turn in a thread, as the terminal interface does (a snapshot of
@@ -722,7 +723,7 @@ class Controller:
         elif kind == "tool_end":
             if self.tail:
                 self.tail.set()
-            output, ok, status = str(data["result"]), True, ""
+            output, ok, status = str(data["result"]), data.get("ok", True), ""
             event: dict[str, Any] = {"type": "tool_end", "name": data["name"]}
             if data["name"] == "bash":
                 output, ok, status = ui.bash_parts(output)

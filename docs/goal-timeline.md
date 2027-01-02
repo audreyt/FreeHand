@@ -37,6 +37,12 @@ Tasks 75% · Next: work smoke
 ○ smoke · 0% · Smoke test exits successfully
 ```
 
+- `task_id: ""` means the same as an omitted ID. An empty parent on a new row means the root.
+  An unknown nonempty ID never falls back to another task.
+  While defining tasks, a provider may supply all optional fields, including a text `reason`, empty `receipts`,
+  and `pending` or `active` rows with notes. These add no completion credit. Subsequent updates may echo the
+  unchanged definition. Receipts belong on `done` leaves; top-level IDs are only for an implicit root claim.
+  A tool's success marker means the request was accepted, not that a review passed.
 - Define all siblings in one batch, parents before children. To split an unfinished leaf, give the children
   its `parent` ID. A check, its parent, priority and weight are immutable. Adding a check cannot remove or replace
   the person's requirements. An invalid batch changes nothing. A parent derives its state from its children.

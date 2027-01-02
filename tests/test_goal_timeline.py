@@ -294,3 +294,162 @@ def test_same_command_other_leaf_starts_a_new_failure_sequence(tmp_path, peer):
     a = start(tmp_path, peer)
     assert a.submit('verify', goal='--steps 4 verify')[0] == 'stopped_goal_limit'
     assert 'goal task b · receipt' in a.items[-1]['output']
+
+
+def dense(key, priority=0, weight=3, status='pending', note='', receipts=None, parent='root'):
+    return dict(id=key, check='Verify ' + key, parent=parent, weight=weight, priority=priority,
+                status=status, note=note, receipts=[] if receipts is None else receipts)
+
+
+def batch(n, *rows, reason=''):
+    return [call('update_goal', n, status='tasks', tasks=list(rows), receipts=[], reason=reason)]
+
+
+def test_empty_task_id_dispatches_default_but_never_unknown_or_group(tmp_path, peer):
+    peer.script = [[call('bash', 1, command='echo "$FREEHAND_GOAL_TASK" > assigned', task_id='')],
+                   tasks(2, A, B), [call('bash', 3, command='echo "$FREEHAND_GOAL_TASK" >> assigned', task_id=''),
+                                    call('bash', 4, command='touch bad', task_id='misspelled'),
+                                    call('bash', 5, command='touch group', task_id='root')]]
+    a = start(tmp_path, peer)
+    assert a.submit('test', goal='--steps 3 test')[0] == 'stopped_goal_limit'
+    assert (tmp_path / 'work' / 'assigned').read_text().splitlines() == ['root', 'a']
+    assert not any((tmp_path / 'work' / path).exists() for path in ('bad', 'group'))
+    assert not any('strict' in t for t in a.tools)
+    assert all(t.get('strict') is False for t in peer.requests[0]['tools'] if t['name'] in ('bash', 'update_goal'))
+
+
+@pytest.mark.parametrize('active', [False, True])
+def test_filled_fields_after_stall_replay_and_complete(tmp_path, peer, active):
+    a = start(tmp_path, peer)
+    peer.script = [[call('bash', i, command='false')] for i in range(1, 4)]
+    assert a.submit('test', goal='Verify three exits')[0] == 'stopped_goal_stalled'
+    assert a.read_goal()['status'] == 'paused' and a.read_goal()['steps'] == 3
+    a = Agent(a.h)
+    a.start()
+    first = dense('first', status='active', note='Checking') if active else dense('first')
+    middle, last = dense('second', 1), dense('third', 2, 2)
+    peer.script += [batch(1, first, middle, last, reason='Three tasks' if active else ''),
+                   [call('bash', 2, command='true', task_id='')],
+                   batch(3, dict(first, status='done', note='Checked', receipts=['t005_c1']))]
+    assert a.submit('resume', goal='resume --steps 3')[0] == 'stopped_goal_limit'
+    assert 'Tasks 37% · Next: work second' in a.goal_status()
+    assert 'Define criteria first' not in str(peer.requests[4]['input'])
+    assert 'first' in json.dumps(peer.requests[4]['input'])
+    tree = goal_tree.Tree(a.read_goal()['timeline'])
+    assert set(tree.events[0][0]) == {'id', 'parent', 'check', 'priority', 'weight'}
+    assert tree.nodes['first']['epoch'] == 1
+    assert tree.nodes['first']['receipts'] == ['t005_c1']
+    peer.script += [[call('bash', 4, command='true', task_id=''), call('bash', 5, command='true', task_id='third')],
+                    batch(6, dict(middle, status='done', note='Checked', receipts=['t007_c1']),
+                          dict(last, status='done', note='Checked', receipts=['t007_c2'])),
+                    accept('t005_c1', 't007_c1', 't007_c2'), [say('Complete')]]
+    b = Agent(a.h)
+    b.start()
+    assert b.submit('resume', goal='resume --steps 6') == ('replied', 'Complete')
+    assert b.read_goal()['status'] == 'complete'
+    # Three repeated failures + three planning and checking turns + three finishing turns.
+    assert b.read_goal()['steps'] == 9 and len(peer.requests) == 10
+    assert len([r for r in peer.requests if 'observations' in str(r['input']) and not r['tools']]) == 1
+    assert len(packet(peer)['checks']) == 3
+
+
+def test_nested_rows_and_active_initial_state():
+    initial = [dense('group'), dense('one', parent='group', status='active', note='Checking'),
+               dense('two', parent='group', priority=1)]
+    tree = goal_tree.Tree([]).updated(initial, {})
+    assert tree.next['id'] == 'one' and tree.nodes['one']['status'] == 'active'
+    assert tree.nodes['one']['note'] == 'Checking' and tree.nodes['group']['status'] == 'active'
+    assert tree.percent == 0 and tree.assignment('') == ('one', 1)
+    receipt = {'t001_c1': {'task': 'one', 'epoch': 1}}
+    row = dict(initial[1], status='done', note='Checked', receipts=['t001_c1'])
+    after = tree.updated([row], receipt)
+    assert after.percent == 50 and after.next['id'] == 'two'
+    assert goal_tree.Tree(after.events).describe() == after.describe()
+    with pytest.raises(ValueError):
+        after.assignment('one')
+
+
+@pytest.mark.parametrize('alter', [dict(check='replace'), dict(parent='other'), dict(weight=2),
+                                   dict(priority=1), dict(priority=False), dict(weight=True), dict(steps=99),
+                                   dict(receipts=['fake']), dict(status='done')])
+def test_full_row_update_cannot_change_definition_or_smuggle_claims(alter):
+    before = goal_tree.Tree([[dict(id='a', check='Verify a', weight=3, priority=0)]])
+    with pytest.raises(ValueError):
+        before.updated([dict(dense('a', status='active', note='Checking'), **alter)], {})
+    assert before.nodes['a']['status'] == 'pending' and len(before.events) == 1
+
+
+@pytest.mark.parametrize('alter', [dict(status='done'), dict(status='blocked'), dict(note=4), dict(status='other'),
+                                   dict(receipts=['stolen']), dict(receipts=False), dict(extra=''), dict(weight=0)])
+def test_full_definition_cannot_grant_credit(alter):
+    with pytest.raises(ValueError):
+        goal_tree.Tree([]).updated([dense('first'), dict(dense('last'), **alter)], {})
+
+
+def test_dense_envelope_rejects_unknown_fields_budget_and_cross_purpose_evidence(tmp_path, peer):
+    bad = dict(status='tasks', tasks=[dense('a')], reason='', receipts=[])
+    peer.script = [[call('update_goal', i, **dict(bad, **extra))] for i, extra in enumerate(
+        (dict(receipts=['outside']), dict(token_budget=999), dict(reason=4)), 1)]
+    a = start(tmp_path, peer)
+    assert a.submit('test', goal='--steps 3 test')[0] == 'stopped_goal_limit'
+    assert not a.read_goal().get('timeline') and not a.read_goal().get('token_budget')
+    assert all('Define criteria first' not in str(req['input']) for req in peer.requests)
+
+
+def test_dense_complete_with_only_one_root_receipt(tmp_path, peer):
+    peer.script = [[call('bash', 1, command='true')],
+                   [call('update_goal', 2, status='complete', tasks=[], receipts=[], reason='Checked exit')],
+                   accept('t001_c1'), [say('OK')]]
+    a = start(tmp_path, peer)
+    assert a.submit('test', goal='--steps 4 test') == ('replied', 'OK')
+    assert a.read_goal()['status'] == 'complete'
+
+
+def test_real_terminal_only_rejected_goal_tool_is_failed(tmp_path, isolated_home, peer):
+    session.save_setting('api_base', peer.url)
+    peer.script = [[call('get_goal', 1)], tasks(2, A), tasks(3, dict(id='missing'))]
+    driver = Driver(session.create(tmp_path, interactive=True), tmp_path)
+    try:
+        driver.turn('/goal --steps 3 test')
+        headers = [line.strip() for line in driver.out.splitlines() if '_goal(' in line]
+        assert len(headers) == 3 and ['failed' in line for line in headers] == [False, False, True], headers
+        assert 'Task batch rejected:' in driver.out
+    finally:
+        driver.quit()
+
+
+def test_goal_reply_signal_and_echo_policy_are_wired_to_callers(monkeypatch):
+    from freehand.runtime import goals
+    tree = goal_tree.Tree([[dict(id='a', check='Verify a', weight=3, priority=0)]])
+    with pytest.raises(ValueError):
+        tree.assignment('missing')
+    monkeypatch.setattr(goal_tree.policy, 'use_next', lambda *_: False)
+    with pytest.raises(ValueError):
+        tree.assignment('')
+    monkeypatch.setattr(goal_tree.policy, 'echo', lambda *_: False)
+    with pytest.raises(ValueError, match='Cannot change'):
+        tree.updated([dense('a', status='active', note='Working')], {})
+    assert not goals.result_ok('get_goal', '{"status":"active"}')
+    assert goals.result_ok('get_goal', goals.Reply('{}'))
+    monkeypatch.setattr(goal_tree.policy, 'display_ok', lambda *_: False)
+    assert not goals.result_ok('get_goal', goals.Reply('{}'))
+
+
+def test_dense_close_cannot_drop_task_rows_or_use_unrelated_evidence(tmp_path, peer):
+    peer.script = [batch(1, dense('a')), [call('bash', 2, command='true', task_id='')],
+                   [call('update_goal', 3, status='complete', tasks=[dense('b')], receipts=[], reason='Checked')],
+                   [call('update_goal', 4, status='paused', tasks=[], receipts=['t002_c1'], reason='Pause')],
+                   [call('update_goal', 5, status='paused', tasks=[], receipts=[], reason='Paused here')]]
+    a = start(tmp_path, peer)
+    assert a.submit('test', goal='--steps 5 test')[0] == 'stopped_goal_paused'
+    assert a.read_goal()['reason'] == 'Paused here' and len(peer.requests) == 5
+    assert [e['id'] for e in a.read_goal()['timeline'][0]] == ['a']
+
+
+def test_empty_parent_means_root_and_child_can_echo_its_own_priority():
+    tree = goal_tree.Tree([]).updated([dense('branch', parent=''), dense('child', 1, parent='branch')], {})
+    assert tree.nodes['branch']['parent'] == 'root' and tree.next['priority'] == 1
+    active = tree.updated([dense('child', 1, parent='branch', status='active', note='Started')], {})
+    assert active.nodes['child']['parent'] == 'branch' and active.nodes['child']['priority'] == 1
+    with pytest.raises(ValueError):
+        goal_tree.Tree([]).updated([dense('leaf', parent='missing')], {})

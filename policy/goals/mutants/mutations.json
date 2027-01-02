@@ -160,6 +160,78 @@
       "expect": {
         "law": "third_failure_stalls"
       }
+    },
+    {
+      "name": "empty_task_is_unknown",
+      "find": "omitted || empty",
+      "replace": "omitted",
+      "expect": {
+        "law": "empty_uses_next"
+      }
+    },
+    {
+      "name": "reject_dense_batch",
+      "find": "known && (text && clean)",
+      "replace": "False{}",
+      "expect": {
+        "law": "dense_batch"
+      }
+    },
+    {
+      "name": "inactive_only",
+      "find": "Nat.is_le(state, 1n)",
+      "replace": "Nat.is_eq(state, 0n)",
+      "expect": {
+        "law": "active_definition"
+      }
+    },
+    {
+      "name": "declare_done",
+      "find": "Nat.is_le(state, 1n)",
+      "replace": "Nat.is_le(state, 3n)",
+      "expect": {
+        "law": "no_start_done"
+      }
+    },
+    {
+      "name": "overwrite_definition",
+      "find": "check && (parent && (weight && rank))",
+      "replace": "parent && (weight && rank)",
+      "expect": {
+        "law": "check_stays_fixed"
+      }
+    },
+    {
+      "name": "all_tools_red",
+      "find": "goal_tool && acknowledged",
+      "replace": "False{}",
+      "expect": {
+        "law": "show_successful_goal"
+      }
+    },
+    {
+      "name": "hide_failures",
+      "find": "goal_tool && acknowledged",
+      "replace": "goal_tool",
+      "expect": {
+        "law": "real_errors_still_visible"
+      }
+    },
+    {
+      "name": "ignore_batch_during_close",
+      "find": "no_tasks && (root_claim || empty_ids)",
+      "replace": "root_claim || empty_ids",
+      "expect": {
+        "law": "no_tasks_during_close"
+      }
+    },
+    {
+      "name": "empty_parent_rejected",
+      "find": "use_next(omitted, empty)",
+      "replace": "omitted",
+      "expect": {
+        "law": "empty_parent_is_root"
+      }
     }
   ]
 }

@@ -1263,3 +1263,24 @@ def test_web_goal_tree_weighted_checkpoint(tmp_path, isolated_home, chrome_page)
         httpd.shutdown()
         httpd.server_close()
         srv.close()
+
+
+def test_web_goal_only_rejection_renders_as_failed(tmp_path, isolated_home, chrome_page):
+    full = dict(id='a', check='Check build', parent='root', weight=3, priority=0,
+                status='active', note='Started', receipts=[])
+    srv = FakeResponses([[call('get_goal', 1)],
+                         [call('update_goal', 2, status='tasks', tasks=[full], reason='Plan', receipts=[])],
+                         [call('update_goal', 3, status='tasks', tasks=[dict(full, weight=1)], receipts=[])]])
+    httpd = _serve_page(tmp_path, srv, chrome_page)
+    try:
+        _type(chrome_page, '/goal --steps 3 Build')
+        _press(chrome_page, 'Enter', 13)
+        chrome_page.wait_for("log.textContent.includes('Step budget reached') && !view.state.busy && !view.sending")
+        flags = "[...log.querySelectorAll('[data-kind=tool]')].map(e=>e.classList.contains('failed'))"
+        assert chrome_page.eval(flags) == [False, False, True]
+        assert 'Cannot change check' in chrome_page.eval("log.querySelector('[data-kind=tool].failed').textContent")
+        assert len(srv.requests) == 3 and not chrome_page.exceptions
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        srv.close()

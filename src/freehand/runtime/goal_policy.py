@@ -452,6 +452,46 @@ def _f37(p0):
     return v0
 
 
+def _f38(p0, p1):
+    v0 = p0 or p1
+    return v0
+
+
+def _f39(p0, p1, p2):
+    v0 = p1 and p2
+    v1 = p0 and v0
+    return v1
+
+
+def _f40(p0, p1, p2):
+    v0 = p0 <= 1
+    v1 = p1 and p2
+    v2 = v0 and v1
+    return v2
+
+
+def _f41(p0, p1, p2, p3):
+    v0 = p2 and p3
+    v1 = p1 and v0
+    v2 = p0 and v1
+    return v2
+
+
+def _f42(p0, p1):
+    v0 = p0 and p1
+    return v0
+
+
+def _f43(p0, p1, p2):
+    v0 = p1 or p2
+    v1 = p0 and v0
+    return v1
+
+
+def _f44(p0, p1):
+    return _f38(p0, p1)
+
+
 def _e0(p0, p1, p2):
     p0 = _check(p0, 'Bool')
     p1 = _check(p1, 'Bool')
@@ -666,6 +706,53 @@ def _e32(p0):
     return _check(_f37(p0), 'Bool', output=True)
 
 
+def _e33(p0, p1):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    return _check(_f38(p0, p1), 'Bool', output=True)
+
+
+def _e34(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f39(p0, p1, p2), 'Bool', output=True)
+
+
+def _e35(p0, p1, p2):
+    p0 = _check(p0, 'Nat')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f40(p0, p1, p2), 'Bool', output=True)
+
+
+def _e36(p0, p1, p2, p3):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    p3 = _check(p3, 'Bool')
+    return _check(_f41(p0, p1, p2, p3), 'Bool', output=True)
+
+
+def _e37(p0, p1):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    return _check(_f42(p0, p1), 'Bool', output=True)
+
+
+def _e38(p0, p1, p2):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    p2 = _check(p2, 'Bool')
+    return _check(_f43(p0, p1, p2), 'Bool', output=True)
+
+
+def _e39(p0, p1):
+    p0 = _check(p0, 'Bool')
+    p1 = _check(p1, 'Bool')
+    return _check(_f44(p0, p1), 'Bool', output=True)
+
+
 FUNCTIONS = {
     "can_complete": _e0,
     "default_steps": _e1,
@@ -700,6 +787,13 @@ FUNCTIONS = {
     "needs_ids": _e30,
     "strikes": _e31,
     "stall": _e32,
+    "use_next": _e33,
+    "batch_fields": _e34,
+    "initial": _e35,
+    "echo": _e36,
+    "display_ok": _e37,
+    "end_fields": _e38,
+    "default_parent": _e39,
 }
 
 
@@ -811,6 +905,13 @@ _POOL_NAMES = (
     "needs_ids",
     "strikes",
     "stall",
+    "use_next",
+    "batch_fields",
+    "initial",
+    "echo",
+    "display_ok",
+    "end_fields",
+    "default_parent",
 )
 _POOL_MAX = 256
 _POOL_PLAIN = _b.frozenset((_b.id(_b.int), _b.id(_b.bool), _b.id(_b.float)))
@@ -1204,4 +1305,4 @@ for _name, _function in FUNCTIONS.items():
             and not _keyword.iskeyword(_name) and _name not in _b.globals()):
         _b.globals()[_name] = _function
 
-_POOL_BUILD = "c676ccb09997606cf7633e249c853640cc32cc31c27ec7d55b3b8ce84945a6c4"
+_POOL_BUILD = "9453cfa6aca3cdc0af7f2d098bf97897366a67c8c5496b9bd1deb9f273973bd1"

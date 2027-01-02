@@ -865,10 +865,13 @@ class Agent:
             if self.active_goal.outcome:
                 return []
             specs[0]["parameters"]["properties"]["task_id"] = {
-                "type": "string", "description": "Goal leaf for this command or worker; defaults to the next leaf."}
+                "type": "string", "description": "Open goal leaf ID; omit or use an empty string for the next leaf."}
             specs.extend(_goals.TOOLS)
             if self.active_goal.state.get("deriving"):
                 specs.append(_goals.CREATE)
+            # Responses otherwise promotes optional fields to required. Do not mutate shared tool specs.
+            if self.cfg.get("provider", _providers.RESPONSES) == _providers.RESPONSES:
+                specs = [dict(t, strict=False) if t["name"] in ("bash", "update_goal") else t for t in specs]
         return specs
 
     # ---- files -------------------------------------------------------------------------------------------------- #
@@ -2827,7 +2830,8 @@ class Agent:
                 if self.edited_pending:              # an earlier tool in this batch edited the transcript
                     self._edit_tail.append(self.items[-1])
                 self.save_mid_turn()                 # and the result, before the next step or a crash
-                self.observe("tool_end", name=name, args=args, result=result)
+                outcome = {"ok": _goals.result_ok(name, result)} if name in _goals.TOOL_NAMES else {}
+                self.observe("tool_end", name=name, args=args, result=result, **outcome)
                 outcomes.append((str(args.get("command", name) if isinstance(args, dict) else name), result))
             # The next disposable session imports the new tool output too. Keep this estimate out of billing.
             if calls and self.cfg.get("provider") == _providers.COPILOT:

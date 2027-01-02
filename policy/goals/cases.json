@@ -865,5 +865,253 @@
       2
     ],
     "expected": false
+  },
+  {
+    "fn": "use_next",
+    "args": [
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "use_next",
+    "args": [
+      true,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "use_next",
+    "args": [
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "batch_fields",
+    "args": [
+      true,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "batch_fields",
+    "args": [
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "batch_fields",
+    "args": [
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "batch_fields",
+    "args": [
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "initial",
+    "args": [
+      0,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "initial",
+    "args": [
+      1,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "initial",
+    "args": [
+      2,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "initial",
+    "args": [
+      3,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "initial",
+    "args": [
+      0,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "initial",
+    "args": [
+      0,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "echo",
+    "args": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "echo",
+    "args": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "echo",
+    "args": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "echo",
+    "args": [
+      true,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "echo",
+    "args": [
+      false,
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "display_ok",
+    "args": [
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "display_ok",
+    "args": [
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "display_ok",
+    "args": [
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "end_fields",
+    "args": [
+      true,
+      true,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "end_fields",
+    "args": [
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "end_fields",
+    "args": [
+      true,
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "end_fields",
+    "args": [
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "default_parent",
+    "args": [
+      false,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "default_parent",
+    "args": [
+      true,
+      false
+    ],
+    "expected": true
+  },
+  {
+    "fn": "default_parent",
+    "args": [
+      false,
+      false
+    ],
+    "expected": false
   }
 ]
