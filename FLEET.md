@@ -74,7 +74,25 @@ project data between installations. `anthropic` remains the separate API-key pro
 [Mistral Vibe](docs/mistral-vibe.md) uses a separate `mistral-vibe==3.2.9` environment. Install `vibe-acp` on
 PATH and use `vibe-acp --setup` on each host that needs sign-in.
 
-## Current build — goal timelines on 0.2.3 (2027-01-02)
+## Current build — goal field compatibility on 0.2.3 (2027-01-02)
+
+- Source `7428cd6a789c9ee2892b8e99a22465cf551cb4c5`, tree `e3e1779b5b94594235a6bf13a122afabb0a434dd`.
+  Wheel SHA-256 `a638db9c1b8ccfd2ecf9a2a87323fcbf48d41365ae092c07bd45bf637e8204ea`.
+  Same six client-only files as the timeline build. No provider settings or credentials changed.
+- [Goal tool compatibility](docs/goal-timeline.md): accept provider-populated optional fields without weakening
+  receipt or definition checks. Terminal and web distinguish accepted goal calls from rejections. A synthetic
+  session stalled under the previous wheel and completed under this one; the old reader could read the new plan.
+- b2r `b297a2a` AnTT release: 107 core laws, 29 mutants rejected and 124 native/Wasm/Rust/Python cases matched.
+  Pro: Python 3.9 isolated import and pyflakes passed, 38 selected browser tests passed. One idle eviction
+  assertion failed on the first core run. All 46 Git tests passed separately and the unchanged full rerun had
+  3,974 passes and 20 platform or optional dependency skips. No test or timeout was changed to obtain the rerun.
+- Max, Min, Pro, Air, MSI, DGX and Jun verified `fields-e3e1779-a638db9c` and Claude Agent SDK `0.2.201`,
+  including invalid update rejection, dense fields, stalled-goal recovery, providers and 13 transport checks.
+  Relaunch existing processes to use the fix. Rollback (exercised on Min):
+  `bash ~/.local/share/freehand-fleet/fields-e3e1779-a638db9c/activate.sh rollback`.
+  Retain prior environments for rollback and linked Vibe and Venice runtimes.
+
+## Earlier build — goal timelines on 0.2.3 (2027-01-02)
 
 - Source `9da0ce913b426242ccb20cb167d556f0bad1ce62`, tree `b8c7004e0ad1dd18e905eb47d3508877f594711d`.
   Wheel SHA-256 `e0934fa98f362e327d94cb4a6511182f14063fa168ea61c74807cc673fe8aa6b`.
@@ -83,7 +101,7 @@ PATH and use `vibe-acp --setup` on each host that needs sign-in.
   dependency skips, 37 selected sandboxed browser passes. The npm confirmation test noted above passed here.
   The unchanged goal policy and generated module match the AnTT release check (81 laws, 20 rejected mutants,
   96 native/Wasm/Rust/Python comparison cases). These laws cover the Bend policy, not the Python host.
-- Max, Min, Pro, Air, MSI, DGX and Jun now launch `timeline-9da0ce9-e0934fa9` with Claude Agent SDK `0.2.201`.
+- Max, Min, Pro, Air, MSI, DGX and Jun launched `timeline-9da0ce9-e0934fa9` with Claude Agent SDK `0.2.201`.
   Each passed dependency, installed-byte, provider, offline `/btw` and suggestion, 13 transport and timeline checks.
   A partial verdict stopped at 75%, restart rejected stale evidence and a fully cited review finished at 100%.
   No provider settings changed. Relaunch to pick up the new code; do not edit timeline goals from an old process.
