@@ -197,6 +197,7 @@ class Bridge:
         self.process: Any = None
         self.events: Any = queue.Queue()
         self.lock = threading.Lock()
+        self._write_lock = threading.Lock()
         self.identity: Any = None
         self.idle: Any = None
 
@@ -220,6 +221,15 @@ class Bridge:
         if not python and getattr(sys, "frozen", False):     # it went away since available() looked
             raise CopilotError(install_hint())
         return python or sys.executable, env
+
+    def _write(self, proc: Any, payload: str) -> None:
+        # Claude control messages can arrive during a request. Never splice two JSON lines together.
+        with self._write_lock:
+            proc.stdin.write(payload)
+            proc.stdin.flush()
+
+    def _deliver(self, events: Any, message: Any) -> None:
+        events.put(message)
 
     def start(self) -> None:
         identity = self.account_identity()
@@ -252,7 +262,7 @@ class Bridge:
                     except ValueError:
                         events.put({"error": f"The {self.label} adapter sent an invalid response."})
                         return
-                    events.put(message)
+                    self._deliver(events, message)
             except (OSError, ValueError):
                 pass
             finally:
@@ -275,8 +285,7 @@ class Bridge:
 
                 def write() -> None:
                     try:
-                        proc.stdin.write(payload)
-                        proc.stdin.flush()
+                        self._write(proc, payload)
                     except (OSError, ValueError):
                         events.put({"error": f"Could not send the request to the {self.label} adapter."})
                     finally:
@@ -340,8 +349,7 @@ class Bridge:
         if proc is None or proc.poll() is not None or not write_done.wait(timeout=1.5):
             return False
         try:
-            proc.stdin.write(json.dumps({"operation": "interrupt"}) + "\n")
-            proc.stdin.flush()
+            self._write(proc, json.dumps({"operation": "interrupt"}) + "\n")
         except (OSError, ValueError):
             return False
         deadline = time.monotonic() + 5.0
