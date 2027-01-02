@@ -5,6 +5,7 @@
  {"name":"borrow_wrong_mode","find":"mode_ok && (clean","replace":"True{} && (clean","expect":{"law":"borrow_mode_mismatch"}},
  {"name":"borrow_dirty_file","find":"clean && size_ok","replace":"True{} && size_ok","expect":{"law":"borrow_dirty"}},
  {"name":"borrow_wrong_size","find":"clean && size_ok","replace":"clean && True{}","expect":{"law":"borrow_size_mismatch"}},
+ {"name":"never_fast_borrow","find":"autocrlf_off && (attr_plain && check_ok)","replace":"False{}","expect":{"law":"fast_borrow_accept"}},
  {"name":"fast_ignore_autocrlf","find":"autocrlf_off && (attr_plain && check_ok)","replace":"True{} && (attr_plain && check_ok)","expect":{"law":"fast_borrow_autocrlf"}},
  {"name":"fast_ignore_attrs","find":"attr_plain && check_ok","replace":"True{} && check_ok","expect":{"law":"fast_borrow_attr"}},
  {"name":"fast_ignore_error","find":"attr_plain && check_ok","replace":"attr_plain && True{}","expect":{"law":"fast_borrow_check_failed"}},
@@ -19,8 +20,11 @@
  {"name":"zero_overflow_cap","find":"Nat.min(remaining, Nat.sub(max_turn, reserve))","replace":"0n","expect":{"law":"overflow_cap_positive_room"}},
  {"name":"admit_everything","find":"Nat.is_le(Nat.add(spent, size), cap)","replace":"True{}","expect":{"law":"reject_over_cap"}},
  {"name":"admit_nothing","find":"Nat.is_le(Nat.add(spent, size), cap)","replace":"False{}","expect":{"law":"admit_exact_fit"}},
+ {"name":"restore_ignores_large","find":"too_large || (partial || budget_skipped)","replace":"partial || budget_skipped","expect":{"law":"restore_blocks_large"}},
+ {"name":"restore_ignores_partial","find":"partial || budget_skipped","replace":"budget_skipped","expect":{"law":"restore_blocks_partial"}},
  {"name":"restore_ignores_budget_skipped","find":"partial || budget_skipped","replace":"partial","expect":{"law":"restore_blocks_budget_skipped"}},
  {"name":"restore_blocks_everything","find":"too_large || (partial || budget_skipped)","replace":"True{}","expect":{"law":"restore_allows_covered"}},
+ {"name":"only_warm_refresh","find":"warm || Nat.is_le(borrowed_bytes, max_turn)","replace":"warm","expect":{"law":"small_borrow_refreshes_inline"}},
  {"name":"always_sync_refresh","find":"warm || Nat.is_le(borrowed_bytes, max_turn)","replace":"True{}","expect":{"law":"large_borrow_defers_refresh"}},
  {"name":"never_sync_refresh","find":"warm || Nat.is_le(borrowed_bytes, max_turn)","replace":"False{}","expect":{"law":"warm_refreshes_inline"}}
 ]}
