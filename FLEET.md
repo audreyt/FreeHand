@@ -1,0 +1,110 @@
+# Freehand CLI: fleet branch
+
+`main` is reserved for upstream. `fleet` carries reviewed ports of open pull requests and local fleet integrations,
+replayed cleanly on top of upstream `main`. The package still reports 0.2.2, so use the Git commit and wheel SHA-256,
+not `freehand --version`, to identify an installation.
+
+| Source | Pinned upstream commit | Local port |
+| --- | --- | --- |
+| [Upstream `main` (#1571)](https://github.com/microsoft/FreeHand/commit/aa9bb6950bb522799d1bdce11ca6509df4785860) | `aa9bb6950bb522799d1bdce11ca6509df4785860` | base (includes merged [#1401](https://github.com/microsoft/FreeHand/pull/1401), [#1499](https://github.com/microsoft/FreeHand/pull/1499), [#1500](https://github.com/microsoft/FreeHand/pull/1500), [#373](https://github.com/microsoft/FreeHand/pull/373), [#1565](https://github.com/microsoft/FreeHand/pull/1565), [#1537](https://github.com/microsoft/FreeHand/pull/1537)) |
+| [Async Bash #607](https://github.com/microsoft/FreeHand/pull/607) | `b9285a81163f0e3abbf17dfe76d9caf093de8068` | `4c62a51` |
+| [Background model picker follow-up](https://github.com/vbp1/FreeHand/pull/1) | `5de01f846937` | `eaa6499` (runtime), `60aa3ec` (terminal tests) |
+| [Antigravity #1277](https://github.com/microsoft/FreeHand/pull/1277) & follow-up | `df499f51b88c82d3e89d33b15d390f109b610789` | `f6fc329`, `91f82d2`, `85ab18c`, `4f4731a`, `b4e2bf0`, `ef33802` |
+| [Claude Agent #935](https://github.com/microsoft/FreeHand/pull/935) & Mythos discovery | `aaab36440100c4ec1e67737b37054c1870bf9b2c` | `7987fe0`, `988284f`, `3d85e52`, `0b74b71` (`#1401` price rows dropped — now upstream) |
+| [Mistral Vibe ACP](docs/mistral-vibe.md) | local integration, official `vibe-acp 3.2.9` | `18ab92c`, `b073522` |
+| [Snapshot budget policy](policy/snapshots/kernel.bend) | local fix, proved Bend kernel and lock release | `8121e61`, `88a3b93`, `5821fb8`, `05d564c` |
+| [Public Grok batches](docs/grok-public.md) | isolated Grok ACP dialect | `0dbe92a` |
+| Shared ACP sidecars for `/btw` & suggestions | warm stateless sidecar layered on upstream `#1499` & `#1500` | `d2f0599` |
+| [Venice E2EE near-v4](docs/venice-e2ee.md) | isolated provider with attested sealing & receipt gating | `b857c5f` |
+| Session goals & sidecar completion audit | `policy/goals/kernel.bend`, ConnorBaker `48b6bf55b8`, single-call review & suggestion reuse | `671e553`, `2b3684a`, `3ba0b28` |
+
+## Upstream reconciliation notes (2027-01-02)
+
+- Dropped superseded local ports now merged upstream: `#1401` (Mythos 5.2 pricing/window rows), `#1499` (streaming
+  `/btw` with side panel, Claude prompt-cache protection, `request_extra`), and `#1500` (prompt-cache-verified
+  next-message suggestions via `promptcache.py` and unified `next_question` setting).
+- HTTP providers (`openai-responses`, `openai-chat`, `anthropic`) now use upstream `#1500`'s `promptcache.Warm` /
+  `CachedOnly` guard and automatic stop on cache miss or two wasted requests. Shared ACP providers (`antigravity`,
+  `mistral-vibe`) retain the warm stateless sidecar (`ephemeral=True`, empty `mcpServers`, Bend-proved `policy/acp/`).
+- `ui.py` and `control.py` pass `keep_background=True` and `goal=` only when active so upstream `#373` / `#1565`
+  send-now flows and hooks remain fully compatible.
+
+## Session goals
+
+Start explicitly with `/goal <objective>`; inspect with `/goal`, stop with `/goal pause`, and resume with
+`/goal resume`. A new goal defaults to 32 lead steps. The runtime uses `runtime/goal_policy.py` generated from
+`policy/goals/kernel.bend` (b2r Python emitter `0df6ebe`). Goal completion requires one tool-free sidecar verdict with
+cited receipts; the optional next-message suggestion reuses that reply when `next_question` is enabled. Worker token
+totals remain distinct from lead limits. A wheel built for the installed client-only Vibe profile must preserve those
+six client-only files; a source-only wheel is not its replacement.
+
+## Run without changing the default connection
+
+[Public Grok batches](docs/grok-public.md) use `freehand grok-public` on supported Linux hosts only.
+This is a standalone shared-ACP text pipe, deliberately unavailable to general agents and fallback routes.
+
+```sh
+freehand models --provider antigravity
+freehand --provider antigravity --model gemini-4-neon --effort low
+freehand models --provider claude-agent
+freehand --provider claude-agent --model opus
+freehand models --provider mistral-vibe
+```
+
+[Antigravity](docs/antigravity.md) uses `agy acp` and a standalone generated Python module. [Claude Agent](docs/claude-agent.md)
+uses the `claude-agent` extra, preferring the installed Claude Code CLI. If none is on PATH, only its worker sees
+the SDK-bundled CLI. The user signs in separately on each host. Do not copy a login, provider configuration or
+project data between installations. `anthropic` remains the separate API-key provider.
+
+[Mistral Vibe](docs/mistral-vibe.md) uses a separate `mistral-vibe==3.2.9` environment. Install `vibe-acp` on
+PATH and use `vibe-acp --setup` on each host that needs sign-in.
+
+## Current build — upstream reconciliation (2027-01-02)
+
+- Upstream base: `aa9bb6950bb522799d1bdce11ca6509df4785860` (`microsoft/FreeHand` `main`, through `#1571`).
+- Runtime commit `3ba0b28ed0570f2bac6f0833f5d5da548f59e09f`, source tree `534f68aa1d1a1ac50fd6c76efc3fc08431b2c56b`,
+  installed on Max, Min, Pro, Air, MSI, DGX and Jun.
+- Wheel SHA-256: `9b72bdf1f189f58cca71ba1a689ce03b1deda82fcce15edc73513922f835a86d`. All seven launchers were
+  checked after switching; each retains `review-9d6fc84-90dad0f2` as its `previous` rollback target.
+- This wheel preserves the six client-only Vibe/ACP files from the verified fleet profile (`5123eed0` /
+  `review-9d6fc84-90dad0f2`): `acp_binding.py`, `acp_bridge.py`, `acp_vibe.py`, `vibe_bridge.py`, `runtime/vibe.py`
+  and `runtime/vibe_profile.py` under `freehand/`. All 126 installed package files were compared against the two
+  identified inputs (6 overlay + 120 reconciled source files). Do not replace this archive with a source-only wheel.
+- Verification: `pyflakes` clean; Python 3.9 stdlib-only runtime import check passed; core suite on Pro (6 shards):
+  **3,827 passed, 20 skipped, 0 failed**; targeted real-browser tests on Pro with sandboxed Chromium (`test_web_suggestions.py`
+  and goal/`/btw`/send-now flows in `test_web_e2e.py`): **20 passed, 0 failed**; all 7 hosts passed `check-wheel.py`
+  (wheel byte match, client-only Vibe profile, all 4 fleet providers, `promptcache.Warm`/`btw.Question`, offline goal
+  start/budget stop/ordinary message/resume/sidecar review + suggestion reuse) and `venice/bun --no-env-file check.mjs`
+  (`PASS 13 SDK/transport paths`). No live paid inference was run.
+- Roll back **on the affected host**:
+  `bash ~/.local/share/freehand-fleet/reconciled-3ba0b28-9b72bdf1/activate.sh rollback`.
+  This does not rewrite a session or stop an already running process.
+
+## Previous build — goal sidecar review (2027-01-02)
+
+- Deployed directory `review-9d6fc84-90dad0f2` (retained as `previous` on all 7 hosts).
+- Preceded by `goals-422ed6f7-78622134` (wheel `7862213483c374f1b3834584f265b714ab60ad07b821772ad0514449ea38ef24`)
+  and `e4df841-68339cea` (wheel `68339cea803d58660efd5e13891706f0028a42ecbe10db832ee266242e674445`).
+
+## Update and verify
+
+1. Fetch upstream `main` and `refs/pull/<number>/head` into local review refs. Compare each head to the pin
+   above. Start a candidate from upstream `main` (or the next upstream release). Drop ports already merged there.
+   Replay the remaining ports in commit order, not as a blind merge of the PR heads. Check both CLI and TUI login
+   routes, provider conversion, error redaction, SDK environment isolation and callback delivery.
+2. In a clean checkout, run the commands below. Keep the lockfile and record any skipped tests. Run a live
+   background command that writes a marker, then check the completion notification and exactly one execution.
+   Also check a malformed headless tool call followed by a corrected call, and a transcript edit during a tool call.
+3. Install the same wheel (with the six client-only Vibe/ACP files preserved) into new, per-version virtual
+   environments alongside the old ones. Preserve the old launcher target as `previous` in each deployment directory.
+   Verify the archive hashes and `pip check` before switching the launcher. To roll back, atomically point the
+   launcher back at the target of `previous`. Do not remove an environment in use by a running session. Update
+   these pins when promoting a new build.
+
+```sh
+uv sync --locked --extra dev --extra claude-agent
+uv run --no-sync pyflakes src tests .github/scripts
+uv run --no-sync python .github/scripts/ci.py parallel --shards 3 -- uv run --no-sync pytest -q --suite=core
+uv build --wheel
+uv export --locked --no-dev --extra claude-agent --no-emit-project -o dist/requirements.txt
+```
