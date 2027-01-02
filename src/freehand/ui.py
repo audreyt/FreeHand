@@ -71,6 +71,8 @@ COMMAND_GROUPS = [
         "/resume": "switch to an earlier session (ctrl+a: every folder's; ctrl+r renames, ctrl+d deletes)",
         "/rename": "give this session a title",
         "/status": "model, credentials, context and cost of this session",
+        "/ps": "list this session's running background commands",
+        "/stop": "stop a background command by ID (/stop t001_c1)",
         "/quit": "leave (Ctrl-D also works)",
     }),
     ("Model", {
@@ -589,6 +591,8 @@ def bash_parts(result: str) -> tuple[str, bool, str]:
     body, _, tail = result.rpartition("\n")
     if not tail.startswith("["):
         body, tail = result, ""
+    if tail.startswith("[background "):
+        return body, True, tail.strip("[]")
     ok = tail.startswith("[exit 0")
     parts = tail.strip("[]").split(", ") if tail else ["not run"]
     return body, ok, " · ".join(parts[1:] if ok else parts)
@@ -813,7 +817,7 @@ class Renderer:
         self.printed = False                 # anything on screen yet (items are separated by a line)
         self.in_turn = False                 # inside a turn: items hang off the thread, gaps are " │"
         self.last_kind: str | None = None
-        self.phase: str | None = None        # thinking | writing | tool, for the live activity line
+        self.phase: str | None = None        # thinking | writing | tool | background, for the live activity line
         self.phase_t0 = 0.0
         self.tool: tuple[str, dict[str, Any]] | None = None
         self.title: str | None = None        # the reasoning step under way, shown in the activity line until it ends
@@ -848,6 +852,8 @@ class Renderer:
             return "Waiting for your answer" if self.tool[1].get("wait") is True else "Asking a question"
         if self.tool and self.tool[0] == "bash":
             return "Running"
+        if self.phase == "background":
+            return "Waiting for background commands"
         if self.retrying:
             left = math.ceil(self.retry_until - time.time())
             return f"Retrying in {left}s · {self.retrying}" if left > 0 else f"Retrying now · {self.retrying}"
@@ -1052,6 +1058,8 @@ class Renderer:
             self.call_state = (self.logc.mark() if self.logc is not None else 0, self.printed, self.last_kind,
                                self.in_reply, self.stream_chars)
             self.spinner.start("thinking")
+        elif kind == "background_wait":
+            self.phase = "background"
         elif kind == "retry":
             self.retry(data)
         elif kind == "transport_fallback":
@@ -1208,10 +1216,14 @@ class Renderer:
         first, rest = Text(BRANCH, style="rule") if self.in_turn else self.lead(), self.lead()
         self.c.print(Deferred(lambda: gutter(self.c, first, body, rest)))
 
-    def interrupted(self) -> None:
+    def interrupted(self, background: bool = False) -> None:
         if self.group and self.group.calls and self.group.calls[-1]["result"] is None:
             self.group.calls[-1]["result"] = STOPPED      # its run reads "Ran …", not "Running …", from here on
         self.settle(finished=False)
+        if background:
+            self.tool, self.tool_file, self.retrying, self.phase = None, None, None, "background"
+            self.notice("Interrupted · background commands continue (/ps to list, /stop ID to stop)")
+            return
         t = Text("Interrupted", style="err")
         t.append(" · tell the model what to do instead", style="dim")
         self.close_turn(t)
@@ -1509,8 +1521,8 @@ class Interactive:
     """The input stays at the bottom while the model works in a background thread. Enter while it works sends a
     message for its next step; Esc or Ctrl-C stops the turn; Ctrl-D quits when idle."""
 
-    BUSY_OK = {"/btw", "/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit",
-               "/vim", "/mouse"}
+    BUSY_OK = {"/btw", "/ps", "/stop", "/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff",
+               "/copy", "/quit", "/vim", "/mouse"}
 
     def __init__(self, session_dir: Path, cwd: Path, *, console: Console | None = None,
                  pt_input: Any = None, pt_output: Any = None, first: str | None = None,
@@ -1612,6 +1624,13 @@ class Interactive:
         self.status_cmd.trigger()
 
     def observe(self, kind: str, data: dict[str, Any]) -> None:
+        if kind == "background_interrupt":
+            self.stopping = False
+            self._said = ""
+            self.wait_stage(cut=True)
+            self.renderer.interrupted(background=True)
+            self.refresh()
+            return
         if kind == "delivered":
             with self.queue_lock:
                 if self.queued:
@@ -1794,7 +1813,7 @@ class Interactive:
         if self.busy:
             self.stopping = True
             self.send_now_requested = False             # Esc overrules a send-now that has not stopped the turn yet
-            self.agent.cancel()
+            self.agent.cancel(keep_background=True)
             self.questions.clear()
             self.refresh()
 
@@ -2118,7 +2137,7 @@ class Interactive:
                 except KeyboardInterrupt:
                     continue
             if self.busy:
-                self.interrupt()
+                self.agent.cancel()
                 if self.worker:
                     self.worker.join(30)
             self.wait_stage(cut=True)
@@ -3152,6 +3171,20 @@ class Interactive:
                      "dim")
         elif cmd == "/fork":
             self.fork()
+        elif cmd == "/ps":
+            if arg:
+                self.say("Usage: /ps", "warn")
+            else:
+                jobs = self.agent.background_jobs()
+                self.say("\n".join(f"{key}  PID {pid}  {command}" for key, pid, command in jobs)
+                         or "No running background commands.")
+        elif cmd == "/stop":
+            if len(arg.split()) != 1:
+                self.say("Usage: /stop ID (see /ps)", "warn")
+            elif self.agent.stop_background(arg):
+                self.say(f"Stopping {arg}.")
+            else:
+                self.say(f"No running background command with ID {arg}. See /ps.", "warn")
         elif cmd == "/status":
             self.status()
         elif cmd == "/retry-compact":
