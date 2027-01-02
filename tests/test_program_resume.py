@@ -1,3 +1,4 @@
+# not Bend: upstream Freehand uses pytest for terminal protocol tests.
 """Tests for OSC 7577 Program Resume Protocol (rev 0.6)."""
 from __future__ import annotations
 
@@ -146,6 +147,19 @@ def test_unrepresentable_update_clears_previous_record():
     assert len(frames) == 2
     assert frames[0].argv == ["freehand", "--resume", "s1"]
     assert frames[1].clear is True
+
+
+@pytest.mark.parametrize('arg, folder', [('bad\udcff', 'ok'), ('ok', 'bad\udcff')])
+def test_surrogate_update_clears_stale_record_and_recovers(tmp_path, arg, folder):
+    tty = FakeTtyIO()
+    res = program_resume.ProgramResume(SPEC_SAMPLE, stream=tty)
+    argv = ['freehand', '--resume', 's1']
+    assert res.report(argv, cwd=tmp_path)
+    assert not res.report([*argv, '--model', arg], cwd=tmp_path / folder)
+    assert not res.refresh()
+    assert res.report(argv, cwd=tmp_path)
+    frames = [parse_osc7577(f, SPEC_SAMPLE) for f in osc7577_frames(tty.getvalue())]
+    assert [(f.argv, f.clear) for f in frames] == [(argv, False), (None, True), (argv, False)]
 
 
 def test_token_capture_security_and_non_tty_silence(monkeypatch):
