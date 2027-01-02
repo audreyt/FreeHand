@@ -1027,6 +1027,14 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
     (d / "config.json").write_text(json.dumps(config, indent=1) + "\n", encoding="utf-8")
     info = {"id": sid, "cwd": str(cwd), "project": str(cwd) if project else None,
             "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "interactive": interactive}
+    if not interactive and (owner := os.environ.get("FREEHAND_SESSION")):
+        parent = Path(owner)
+        if parent.is_absolute() and parent.parent == d.parent and not osutil.is_link(parent):
+            if _header(parent).get("id") == parent.name:
+                info["parent_session"] = parent.name
+                scope = os.environ.get("FREEHAND_PARENT_GOAL", "")
+                if re.fullmatch(r"[0-9a-f]{32}", scope):
+                    info["parent_goal"] = scope
     if worktree and project:
         info.update(project=str(worktree["project"]), worktree={k: str(worktree.get(k) or "")
                                                                  for k in ("branch", "base")})
@@ -1258,6 +1266,8 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     _atomic_write_json(new / "messages.json", messages)
     (new / ".state").mkdir(exist_ok=True)
     meta = {**meta, "status": "idle", "finish_summary": None}
+    meta.pop("parent_goal", None)
+    meta.pop("worker_tokens_by_goal", None)
     _atomic_write_json(new / ".state" / "meta.json", meta)
     copy = Agent(new)                               # writes the transcript with its hash and last good copy
     copy.log_to_stderr = False

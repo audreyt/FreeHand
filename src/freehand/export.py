@@ -1,3 +1,4 @@
+# not Bend: read and display the upstream Python journal.
 """A session's history from its journal, for the resume replay and the HTML export.
 
 The journal records everything that happened, including what the model later cut from its own context. Attached
@@ -214,7 +215,9 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
             yield {"kind": "edit", "you": ev.get("when") == "between turns", "before": ev.get("items_before"),
                    "after": ev.get("items_after"), "tokens_before": ev.get("tokens_before"),
                    "tokens_after_est": ev.get("tokens_after_est"), "images_before": ev.get("images_before"),
-                   "images_after": ev.get("images_after"), "viewed": ev.get("viewed")}
+                   "images_after": ev.get("images_after"), "viewed": ev.get("viewed"), "ts": ev.get("ts")}
+        elif kind == "goal":
+            yield {"kind": "goal", "status": ev.get("status"), "note": str(ev.get("note", "")), "ts": ev.get("ts")}
         elif kind in ("compaction", "compaction_failed"):
             yield {"kind": kind, **{k: ev.get(k) for k in ("tokens_before", "estimated_tokens_after", "error", "archive")}}
         elif kind == "interrupt":

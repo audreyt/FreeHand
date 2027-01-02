@@ -594,3 +594,18 @@ new defaults. A running turn finishes before the setting changes. Turning it off
 for future requests; existing summaries remain. While it is off, a last-resort fallback still summarizes once
 if the context would no longer fit the model's window. See [configuration](config.md#optional-context-compaction) for
 JSON settings, per-model overrides, archives, token estimates and the information that summaries may lose.
+
+### Session goals
+
+In a terminal or browser, enter `/goal --steps 8 verify the package and run its tests` to start a goal.
+`/goal` shows its status without calling the model. `/goal pause` stops it and requests cleanup of managed jobs;
+`/goal resume` is explicit, including after a restart. Sending an ordinary message never resumes the goal.
+`/goal edit <objective>` revises an idle goal without starting it; `/goal clear` removes the saved objective,
+not the conversation or files. Goals don't grant permission to publish, pay or take other actions.
+
+The default is 32 lead steps per start or resume. `--tokens N` limits the lead's cumulative uncached input plus
+output; the final billed request can exceed the limit. Worker usage is reported separately and is not capped
+by this budget. Use `--steps unlimited` or `--tokens unlimited` to explicitly remove a goal-specific limit.
+Completion requires reported evidence and review of pending managed results; it is the lead's own check, not
+independent verification. Following an interruption, inspect recorded exits and actual files before retrying
+an uncertain operation. A recovery notice does not re-execute a command.
