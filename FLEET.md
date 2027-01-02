@@ -1,24 +1,35 @@
 # Freehand CLI: fleet branch
 
 `main` is reserved for upstream. `fleet` carries reviewed ports of open pull requests and local fleet integrations,
-replayed cleanly on top of upstream `main`. The package still reports 0.2.2, so use the Git commit and wheel SHA-256,
-not `freehand --version`, to identify an installation.
+replayed cleanly on top of the latest upstream release. The package reports 0.2.3, so use the Git commit and wheel
+SHA-256, not `freehand --version`, to identify an installation.
 
 | Source | Pinned upstream commit | Local port |
 | --- | --- | --- |
-| [Upstream `main` (#1571)](https://github.com/microsoft/FreeHand/commit/aa9bb6950bb522799d1bdce11ca6509df4785860) | `aa9bb6950bb522799d1bdce11ca6509df4785860` | base (includes merged [#1401](https://github.com/microsoft/FreeHand/pull/1401), [#1499](https://github.com/microsoft/FreeHand/pull/1499), [#1500](https://github.com/microsoft/FreeHand/pull/1500), [#373](https://github.com/microsoft/FreeHand/pull/373), [#1565](https://github.com/microsoft/FreeHand/pull/1565), [#1537](https://github.com/microsoft/FreeHand/pull/1537)) |
-| [Async Bash #607](https://github.com/microsoft/FreeHand/pull/607) | `b9285a81163f0e3abbf17dfe76d9caf093de8068` | `4c62a51` |
-| [Background model picker follow-up](https://github.com/vbp1/FreeHand/pull/1) | `5de01f846937` | `eaa6499` (runtime), `60aa3ec` (terminal tests) |
-| [Antigravity #1277](https://github.com/microsoft/FreeHand/pull/1277) & follow-up | `df499f51b88c82d3e89d33b15d390f109b610789` | `f6fc329`, `91f82d2`, `85ab18c`, `4f4731a`, `b4e2bf0`, `ef33802` |
-| [Claude Agent #935](https://github.com/microsoft/FreeHand/pull/935) & Mythos discovery | `aaab36440100c4ec1e67737b37054c1870bf9b2c` | `7987fe0`, `988284f`, `3d85e52`, `0b74b71` (`#1401` price rows dropped — now upstream) |
-| [Mistral Vibe ACP](docs/mistral-vibe.md) | local integration, official `vibe-acp 3.2.9` | `18ab92c`, `b073522` |
-| [Snapshot budget policy](policy/snapshots/kernel.bend) | local fix, proved Bend kernel and lock release | `8121e61`, `88a3b93`, `5821fb8`, `05d564c` |
-| [OSC 7577 program resume #1050](https://github.com/microsoft/FreeHand/pull/1050) | `824b474` | `32e5fee`, `691d5a8`, `e99256e`, `0c886e7` ([Rex configuration](docs/config.md)) |
-| [Public Grok batches](docs/grok-public.md) | isolated Grok ACP dialect | `0dbe92a` |
-| Shared ACP sidecars for `/btw` & suggestions | warm stateless sidecar layered on upstream `#1499` & `#1500` | `d2f0599` |
-| [Claude side questions](docs/claude-agent.md) | [Policy](policy/claude_side/kernel.bend) for `#935` | `4b31004` |
-| [Venice E2EE near-v4](docs/venice-e2ee.md) | isolated provider with attested sealing & receipt gating | `b857c5f` |
-| Session goals & sidecar completion audit | `policy/goals/kernel.bend`, ConnorBaker `48b6bf55b8`, single-call review & suggestion reuse | `671e553`, `2b3684a`, `3ba0b28` |
+| [Freehand 0.2.3](https://github.com/microsoft/FreeHand/commit/01321329faf55932bd7d8516ee318726c5841cdd) | `01321329faf55932bd7d8516ee318726c5841cdd` | base (includes merged [#1401](https://github.com/microsoft/FreeHand/pull/1401), [#1499](https://github.com/microsoft/FreeHand/pull/1499), [#1500](https://github.com/microsoft/FreeHand/pull/1500), [#373](https://github.com/microsoft/FreeHand/pull/373), [#1565](https://github.com/microsoft/FreeHand/pull/1565), [#1537](https://github.com/microsoft/FreeHand/pull/1537)) |
+| [Async Bash #607](https://github.com/microsoft/FreeHand/pull/607) | `b9285a81163f0e3abbf17dfe76d9caf093de8068` | `205ae27` |
+| [Background model picker follow-up](https://github.com/vbp1/FreeHand/pull/1) | `5de01f846937` | `3f1c5b8` (runtime), `b0588a8` (terminal tests) |
+| [Antigravity #1277](https://github.com/microsoft/FreeHand/pull/1277) & follow-up | `df499f51b88c82d3e89d33b15d390f109b610789` | `51ffc5c`, `4fe3c79`, `caffbbe`, `ce2d308`, `2a281d8`, `91e00bc` |
+| [Claude Agent #935](https://github.com/microsoft/FreeHand/pull/935) & Mythos discovery | `aaab36440100c4ec1e67737b37054c1870bf9b2c` | `16143b3`, `cf2ff6d`, `a52570d`, `db20fbc` (`#1401` price rows dropped — now upstream) |
+| [Mistral Vibe ACP](docs/mistral-vibe.md) | local integration, official `vibe-acp 3.2.9` | `40efe40`, `eab5570` |
+| [Snapshot budget policy](policy/snapshots/kernel.bend) | local fix, proved Bend kernel and lock release | `645f675`, `18fcda8`, `a4530a0`, `3446086` |
+| [OSC 7577 program resume #1050](https://github.com/microsoft/FreeHand/pull/1050) | `824b474` | `2f7a790`, `4be663b`, `02030e3`, `7e477d6` ([Rex configuration](docs/config.md)) |
+| [Public Grok batches](docs/grok-public.md) | isolated Grok ACP dialect | `9968865` |
+| Shared ACP sidecars for `/btw` & suggestions | warm stateless sidecar layered on upstream `#1499` & `#1500` | `2286625` |
+| [Claude side questions](docs/claude-agent.md) | [Policy](policy/claude_side/kernel.bend) for `#935` | `4612ca7` |
+| [Venice E2EE near-v4](docs/venice-e2ee.md) | isolated provider with attested sealing & receipt gating | `cc66d26` |
+| Session goals & sidecar completion audit | `policy/goals/kernel.bend`, ConnorBaker `48b6bf55b8`, single-call review & suggestion reuse | `0bd4edf`, `cef3232`, `3f03f4f` |
+
+## Release replay onto 0.2.3 (2027-01-02, not deployed)
+
+- Base moved from `aa9bb69` to the v0.2.3 tag. All 34 fleet commits replayed in order without conflicts; no port
+  had merged upstream, and every ported pull request head still matches its pin above.
+- Code `f43e7241c13f3ff330c560e3034c0a4a210aac3a`, tree `e0e98198bf07a2e293779303af7af0f878aa9031`.
+- Checks (Linux sandbox): `pyflakes` clean; core suite 3,918 passed, 20 skipped, 1 failed
+  (`test_install_runs_the_fixed_npm_command_only_when_confirmed`, which also fails there on clean v0.2.2).
+  Wheel build passed. Live provider, browser and host checks were skipped.
+- The hosts still run the build below. Its commit hashes, and those in older sections, refer to the previous
+  history, kept at `archive/fleet-0.2.2-9788645`. A wheel for the hosts still needs the six client-only Vibe/ACP files.
 
 ## Upstream reconciliation notes (2027-01-02)
 
