@@ -54,6 +54,7 @@ TOOL_NAMES = tuple(tool["name"] for tool in (*TOOLS, CREATE))
 
 class Reply(str):
     """A structured goal reply, distinct from plain-text rejections until the observer gets the result."""
+    reviewed_plan: dict | None = None  # Local display only; the serialized tool result stays {status, reason}.
 
 
 def _reply(data: dict) -> Reply:
@@ -242,13 +243,13 @@ class Run:
             return "stopped_goal_limit", f"Step budget reached ({steps})"
         return None
 
-    def record(self, status: str, reason: str, note: str, *, receipt: bool = False) -> None:
+    def record(self, status: str, reason: str, note: str, *, receipt: bool = False, task_update: bool = False) -> None:
         self.state.update(status=status, reason=reason)
         self.agent.save_goal(self.snapshot())
         self.agent.journal("goal", status=status, note=note)
         # Stopped turns already have a terminal/web receipt. The journal still needs the note for replay.
         if not receipt:
-            self.agent.observe("goal", status=status, note=note)
+            self.agent.observe("goal", status=status, note=note, task_update=task_update)
 
     def begin(self, submission: dict[str, Any]) -> None:
         self.submission = submission  # Run-local boundary, not part of the saved goal or tool output.
@@ -410,7 +411,7 @@ class Run:
         # Publish one complete projection; the transcript and generic journal are not restart authority.
         self.tree = tree
         self.state["timeline"] = tree.events
-        self.record("active", "", tree.summary())
+        self.record("active", "", tree.summary(), task_update=True)
         if goal_policy.may_review(True, action):
             return self.review_completion("All task checks submitted. Verify against the full original objective.")
         return _reply(tree.view(observations))
@@ -474,7 +475,10 @@ class Run:
             self.outcome = status, why
             self.state.update(status=status, reason=why, review_hint=hint)
             a.save_goal(self.snapshot())
-        return _reply({"status": status, "reason": why})
+        reply = _reply({"status": status, "reason": why})
+        if self.tree.events:
+            reply.reviewed_plan = self.tree.view({})
+        return reply
 
     def continue_work(self) -> None:
         self.goal_turn += 1

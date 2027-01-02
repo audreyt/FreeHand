@@ -411,9 +411,11 @@ def test_real_terminal_only_rejected_goal_tool_is_failed(tmp_path, isolated_home
     driver = Driver(session.create(tmp_path, interactive=True), tmp_path)
     try:
         driver.turn('/goal --steps 3 test')
-        headers = [line.strip() for line in driver.out.splitlines() if '_goal(' in line]
+        headers = [line.strip() for line in driver.out.splitlines() if '├─ todo' in line]
         assert len(headers) == 3 and ['failed' in line for line in headers] == [False, False, True], headers
         assert 'Task batch rejected:' in driver.out
+        assert '[ ] Check first exit' in driver.out
+        assert not any(word in driver.out for word in ('_goal(', '"percent"', '"objective"', 'Tasks 0%'))
     finally:
         driver.quit()
 

@@ -29,7 +29,17 @@ specific open leaf. A command for `build` might return `[goal task build · rece
 ]}
 ```
 
-The terminal and web `/goal` status now include:
+In the terminal the live `update_goal` result is a checklist, not the tool JSON:
+
+```text
+ ├─ todo · 1/2 done · 75%
+ │   [✓] Build exits successfully
+ │   [ ] Smoke test exits successfully
+```
+
+`[•]` is active and `[!]` includes the blocker. The count is by leaf and the percentage is weighted.
+A review is a separate verdict, even at 100%. Roman numerals identify parent tasks. An untouched phase
+can fold to its tally; Ctrl+O in the full screen expands it. The terminal and web `/goal` status still include:
 
 ```text
 Tasks 75% · Next: work smoke

@@ -48,7 +48,8 @@ from rich.table import Table
 from rich.text import Text
 
 from freehand import (__version__, attachments, brand, btw, cli, connections, export, hooks, inputs, meter,
-                      program_resume, questions, rewinds, session, style, suggestions, tui, updates, usercommands)
+                      program_resume, questions, rewinds, session, style, suggestions, todos, tui, updates,
+                      usercommands)
 from freehand.runtime import auth, goals, osutil, providers
 from freehand.runtime.agent import (PRICING, Agent, Cancelled, Resume, SessionBusy, base_model, catalog_pricing,
                                     estimate_tokens, image_part, plan_signs)
@@ -1112,8 +1113,12 @@ class Renderer:
             self.tool_file, self._tail = data.get("output"), (None, [])
             self.tool_start(data["name"], data["args"])
         elif kind == "tool_end":
-            self.tool_end(data["name"], data["args"], str(data["result"]), accepted=data.get("ok", False))
+            result = data["result"]
+            self.tool_end(data["name"], data["args"], str(result), accepted=data.get("ok", False),
+                          reviewed_plan=getattr(result, "reviewed_plan", None))
         elif kind == "goal":
+            if data.get("task_update"):  # The tool card shows the same weighted progress, with the actual tasks.
+                return
             self.settle()
             self.notice(data["note"], "warn" if data["status"] in ("blocked", "paused") else "dim")
         elif kind == "compaction_start":
@@ -1305,18 +1310,27 @@ class Renderer:
             g.calls.append({"command": str(args.get("command", "")), "args": args, "result": None})
             g.block.changed()
             return
-        if self.live:
+        if self.live or name in goals.TOOL_NAMES:
             return
         self.gap("tool")
         self.c.print(Deferred(lambda: self.header(name, args)))
         if name == "bash":
             self.spinner.start("running")
 
-    def tool_end(self, name: str, args: dict[str, Any], result: str, *, accepted: bool = False) -> None:
+    def tool_end(self, name: str, args: dict[str, Any], result: str, *, accepted: bool = False,
+                 reviewed_plan: dict | None = None) -> None:
         self.spinner.stop()
         started = self.phase_t0
         self.tool, self.phase, self.phase_t0 = None, "thinking", time.time()
         self.tool_file, self.heard = None, True
+        if name in goals.TOOL_NAMES:
+            self.gap("tool")
+            data = json.loads(result) if accepted else {}
+            plan = reviewed_plan or data.get("plan", data)
+            card = todos.Todo(name, args, data, plan, None if accepted else result, clean)
+            self.c.print(Deferred(lambda: card.render(self.c, self.expanded or not self.live_blocks,
+                                                      gutter, BRANCH, PIPE)), no_wrap=True, crop=False)
+            return
         if name == "request_user_input":
             if self.live and args.get("wait") is True:
                 self.waited += time.time() - started
@@ -1991,8 +2005,8 @@ class Interactive:
             self.flash("Showing every step and command · ctrl+o to fold the commands")
             return
         self.logc.reflow(self.c.width, force=True)
-        self.flash("Showing every command and its output · ctrl+o to fold" if self.renderer.expanded
-                   else "Commands folded · ctrl+o to show them")
+        self.flash("Showing all tasks and command output · ctrl+o to fold" if self.renderer.expanded
+                   else "Tasks and commands folded · ctrl+o to expand")
 
     def flash(self, text: str) -> None:
         if self.prompt:

@@ -1,0 +1,16 @@
+[
+  {"fn":"attention", "args":[false,false,false,false], "expected":false},
+  {"fn":"attention", "args":[true,false,false,false], "expected":true},
+  {"fn":"attention", "args":[false,true,false,false], "expected":true},
+  {"fn":"attention", "args":[false,false,true,false], "expected":true},
+  {"fn":"attention", "args":[false,false,false,true], "expected":true},
+  {"fn":"show_phase", "args":[false,false,false], "expected":false},
+  {"fn":"show_phase", "args":[true,false,false], "expected":true},
+  {"fn":"show_phase", "args":[false,true,false], "expected":true},
+  {"fn":"show_phase", "args":[false,false,true], "expected":true},
+  {"fn":"badge", "args":[false,false,true], "expected":0},
+  {"fn":"badge", "args":[true,false,false], "expected":1},
+  {"fn":"badge", "args":[true,true,false], "expected":2},
+  {"fn":"badge", "args":[true,true,true], "expected":2},
+  {"fn":"badge", "args":[true,false,true], "expected":3}
+]

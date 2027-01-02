@@ -1,0 +1,9 @@
+{
+  "format": "b2r-mutations-v1",
+  "mutations": [
+    {"name":"hide_blockers", "find":"active || blocked", "replace":"active", "expect":{"law":"blocked_in_sight"}},
+    {"name":"ignore_expand", "find":"expanded || (single || focus)", "replace":"single || focus", "expect":{"law":"expansion_keeps_all"}},
+    {"name":"rejected_is_green", "find":"result, 0n", "replace":"result, 3n", "expect":{"law":"refusal_never_success"}},
+    {"name":"pending_is_verified", "find":"waiting, 2n", "replace":"waiting, 3n", "expect":{"law":"pending_not_accepted"}}
+  ]
+}
