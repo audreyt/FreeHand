@@ -162,6 +162,32 @@ def test_surrogate_update_clears_stale_record_and_recovers(tmp_path, arg, folder
     assert [(f.argv, f.clear) for f in frames] == [(argv, False), (None, True), (argv, False)]
 
 
+def test_invalid_terminal_token_is_discarded(monkeypatch):
+    for invalid in ("x" * 21, "x" * 65, SPEC_SAMPLE + "!", SPEC_SAMPLE + "\udcff"):
+        if invalid.isascii():
+            monkeypatch.setenv("OSC7577_TOKEN", invalid)
+            assert program_resume.capture_token() is None
+            assert "OSC7577_TOKEN" not in os.environ
+        assert program_resume.format_report(["freehand"], invalid) is None
+        assert program_resume.format_clear(invalid) is None
+    assert program_resume.format_clear("x" * 64) is not None
+
+
+def test_failed_refresh_does_not_break_interactive_output(monkeypatch):
+    tty = FakeTtyIO()
+    res = program_resume.ProgramResume(SPEC_SAMPLE, stream=tty)
+    assert res.report(["freehand"])
+
+    def busy(_text):
+        raise RuntimeError("reentrant call inside buffered writer")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tty, "write", busy)
+        assert not res.refresh()
+    assert res.refresh()
+    assert res.clear()
+
+
 def test_token_capture_security_and_non_tty_silence(monkeypatch):
     monkeypatch.setenv("OSC7577_TOKEN", SPEC_SAMPLE)
     assert program_resume.capture_token() == SPEC_SAMPLE
@@ -261,6 +287,22 @@ def test_resume_argv_preserves_unsaved_model_and_effort_overrides(tmp_path):
         ["freehand", "--resume", d_new.name, "--model", "gpt-6-astra", "--effort", "medium"],
         ["freehand", "--resume", d_new.name, "--effort", "medium"],
     ]
+
+
+def test_initial_report_error_is_not_masked_by_signal_cleanup(tmp_path, monkeypatch):
+    session.save_setting("theme", "dark")
+    d = session.create(tmp_path, interactive=True, overrides={"auth": "none"})
+    with create_pipe_input() as inp:
+        output = Vt100_Output(FakeTtyIO(), lambda: Size(24, 80))
+        app = ui.Interactive(d, tmp_path, console=Console(file=io.StringIO(), width=100),
+                             pt_input=inp, pt_output=output, resume_token=SPEC_SAMPLE)
+
+        def fail(*, force):
+            raise RuntimeError("initial report failed")
+
+        monkeypatch.setattr(app, "report_resume", fail)
+        with pytest.raises(RuntimeError, match="initial report failed"):
+            app.run()
 
 
 def test_interactive_session_switches_normal_exit_crash_and_terminal_loss(tmp_path, monkeypatch):
