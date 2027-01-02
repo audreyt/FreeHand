@@ -422,7 +422,8 @@ def test_pty_osc7577_lifecycle_token_isolation_switches_sigcont_and_clear(tmp_pa
 
         # Interactive ! shell command must not inherit OSC7577_TOKEN either.
         term.send(f"!!printf '%s' \"${{OSC7577_TOKEN:-unset}}\" > {shell_out}\r")
-        wait_until(lambda: shell_out.exists(), timeout=10.0, what="interactive shell output")
+        # The file exists before the shell exits. Wait for the UI to render the result before typing /fork.
+        term.wait_for(" ! printf")
         assert shell_out.read_text(encoding="utf-8") == "unset"
 
         # /fork updates resume report to the forked session ID.

@@ -530,6 +530,17 @@ resume commands (`freehand --resume <id>` plus any unsaved run-level `--model`/`
 working directory), updates them on `/new`, `/resume` and `/fork`, and clears the record on normal exit while
 leaving it in place if the terminal ends unexpectedly.
 
+For example, to let [Rex](https://www.superlogical.com/rex/docs/customize/resume-rules) automatically reopen
+`freehand --resume <id>` after a restart, add this opt-in rule to `~/.config/rex/init.lua`:
+
+```lua
+rex.set("resume.trust.freehand", { command = { "freehand", "--resume", rex.match.name } })
+```
+
+Use `name`, not `id`: Freehand session IDs contain hyphens. Run `rex config check` and `rex config reload`.
+This rule only trusts the three arguments shown, not extra model or effort flags. Reopening the session does
+not submit another message or rerun interrupted commands.
+
 An entry of `mcp_servers` is `{"command": "...", "args": [...], "env": {...}}` for a server started as a process,
 or `{"url": "...", "headers": {...}}` for one over HTTP. `${NAME}` in `env` and `headers` values is read from the
 environment at each call.
