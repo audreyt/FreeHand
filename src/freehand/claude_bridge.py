@@ -1,3 +1,4 @@
+# not Bend: Claude Agent SDK event and control-channel I/O; claude_side_policy gates side requests.
 """One Claude Code query can span several Freehand calls. No HTTP server or stored SDK session."""
 from __future__ import annotations
 
@@ -14,6 +15,9 @@ import threading
 import time
 import traceback
 from pathlib import Path
+
+from freehand import claude_side_policy as side_policy
+from freehand.runtime.claude import context_key
 
 
 INTERRUPTED = object()
@@ -43,6 +47,34 @@ def log_exception(exc):
         pass
 
 
+def cache_reads(text):
+    """Claude Code exposes only rounded, per-model totals in get_session_cost, not usage on side answers."""
+    rows = re.findall(r", ([0-9]+(?:\.[0-9]+)?)([kKmM]?) cache read, [^\n]+ cache write", text)
+    scales = {"": 1, "k": 1000, "m": 1000000}
+    return sum(round(float(n) * scales[unit.lower()]) for n, unit in rows) if rows else None
+
+
+async def side_rpc(query, key, request):
+    # The Python SDK has no askSideQuestion yet. Use its control demultiplexer but own the ID so Esc can
+    # cancel just this request, never the main query. Do not consume the client's message stream here.
+    ready = asyncio.Event()
+    query.pending_control_responses[key] = ready
+    try:
+        frame = {"type": "control_request", "request_id": key, "request": request}
+        await query.transport.write(json.dumps(frame) + "\n")
+        await ready.wait()
+        result = query.pending_control_results[key]
+        if not isinstance(result, dict) or not isinstance(result.get("response"), dict):
+            raise Problem("Claude Code could not answer the side question.")
+        return result["response"]
+    except asyncio.CancelledError:
+        await query.transport.write(json.dumps({"type": "control_cancel_request", "request_id": key}) + "\n")
+        raise
+    finally:
+        query.pending_control_responses.pop(key, None)
+        query.pending_control_results.pop(key, None)
+
+
 class _Control:
     """Coordinate live client interrupts sent over stdin without killing the warm CLI subprocess."""
 
@@ -56,6 +88,54 @@ class _Control:
         self.active_id = 0
         self.cancel_up_to = 0
         self.interrupted = asyncio.Event()
+        self.context = None
+        self.side_id = self.side_task = None
+
+    def side(self, msg):
+        key = msg["side_id"]
+        if msg["operation"] == "cancel_side":
+            if key == self.side_id:
+                self.side_task.cancel()
+            return
+        query = getattr(self.client, "_query", None)
+        connected = all(hasattr(query, name) for name in ("transport", "pending_control_responses",
+                                                          "pending_control_results"))
+        same = self.context is not None and context_key(*self.context) == msg["context"]
+        if not side_policy.native(connected, same, self.side_task is not None):
+            emit(side_id=key, unavailable=True)
+            return
+        self.side_id = key
+        self.side_task = asyncio.create_task(self.ask(query, msg, self.context))
+        self.side_task.add_done_callback(self.side_done)
+
+    def side_done(self, task):
+        key = self.side_id
+        self.side_id = self.side_task = None
+        try:
+            result = task.result()
+        except (asyncio.CancelledError, Exception):  # no CLI details, and no second attempt after dispatch
+            result = {"failed": True}
+        emit(side_id=key, **result)
+
+    async def ask(self, query, msg, context):
+        key = "fh-side-" + msg["side_id"]
+
+        async def meter(suffix):
+            data = await side_rpc(query, key + suffix, {"subtype": "get_session_cost"})
+            return cache_reads(data.get("text", ""))
+
+        before = await meter("-before") if msg["automatic"] else None
+        if self.context is not context or not side_policy.meter_ok(msg["automatic"], before is not None):
+            return {"unavailable": True}
+        data = await side_rpc(query, key, {"subtype": "side_question", "question": msg["question"]})
+        result = {"response": data.get("response"), "synthetic": data.get("synthetic", False),
+                  "unfinished": data.get("unfinished", False)}
+        if before is not None:
+            after = await meter("-after")
+            # Do not credit cache reads from a concurrent main turn to this suggestion.
+            if self.context is context and after is not None:
+                result["cached_tokens"] = after - before
+        return result
 
     async def _send_interrupt(self, client):
         try:
@@ -64,6 +144,7 @@ class _Control:
             pass
 
     def trigger(self):
+        self.context = None
         self.cancel_up_to = self.received
         if self.active_id < self.received:
             return  # Call has not left read() yet; read() will drop it and emit(interrupted=True).
@@ -360,9 +441,10 @@ class Handoff:
             self.turns.pop(call["id"], None)
             self.admitted = None
             ready.cancel()
-        emit(result=response)
         if control is not None:
+            control.context = (request, output)
             control.in_handoff = True
+        emit(result=response)
         try:
             following = await read()
         finally:
@@ -382,6 +464,8 @@ class Handoff:
             prepared = [prompt([msg]) for msg in user_msgs]
             for payload in prepared:
                 await client.query(payload)
+        if control is not None:
+            control.context = (following, None)
         future.set_result(result)
         return following, True
 
@@ -422,7 +506,11 @@ async def query(sdk, client, request, tools, items=None, control=None):
             base_items = request["items"][:-len(items)] if items else []
             return {**request, "items": base_items}, INTERRUPTED
     try:
+        if control is not None:
+            control.context = None
         await client.query(prompt(items or request["items"]))
+        if control is not None:
+            control.context = (request, None)
         text, usage, model = "", {}, None
         tracker, message_id = Usage(), None
         async for event in client.receive_response():
@@ -475,6 +563,8 @@ async def query(sdk, client, request, tools, items=None, control=None):
                 if event.is_error or not text:
                     raise Problem("Claude Code ended without an answer. Check the model and subscription in Claude Code.")
                 output = {"role": "assistant", "content": text}
+                if control is not None:
+                    control.context = (request, output)
                 emit(result=tracker.response(output, model, usage or event.usage or {}, message_id))
                 return request, output
         if control and control.interrupted.is_set():
@@ -551,6 +641,9 @@ async def run(request, control=None):
                 if control is not None:
                     control.in_connect = False
                     control.client = None
+                    control.context = None
+                    if control.side_task is not None:
+                        control.side_task.cancel()
 
 
 async def main():
@@ -560,7 +653,9 @@ async def main():
     _control = _Control()
 
     def on_message(msg):
-        if isinstance(msg, dict) and msg.get("operation") == "interrupt":
+        if isinstance(msg, dict) and msg.get("operation") in ("side", "cancel_side"):
+            _control.side(msg)
+        elif isinstance(msg, dict) and msg.get("operation") == "interrupt":
             _control.trigger()
         else:
             _control.received += 1

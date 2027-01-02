@@ -1,3 +1,4 @@
+# not Bend: Freehand background request and settings I/O; Claude side decisions come from claude_side_policy.
 """An optional, single background prediction of the person's next message, outside the agent's transcript."""
 from __future__ import annotations
 
@@ -223,7 +224,7 @@ class Suggestions:
                     agent: Agent = promptcache.CachedOnly(Path(td) / "request")
                     agent.log_to_stderr = False
                     agent.warm = warm
-                    request = snapshot.prepare(agent, PROMPT)
+                    request = snapshot.prepare(agent, PROMPT, automatic=True)
                     limit = int(request.cfg.get("max_output_tokens") or MAX_OUTPUT_TOKENS)
                     request.cfg.update(max_output_tokens=min(limit, MAX_OUTPUT_TOKENS),
                                        stream_idle_timeout_ms=TIMEOUT_S * 1000)
@@ -311,7 +312,7 @@ def review_observations(parent: Agent, scope: str) -> dict[str, Any]:
 def review_goal(parent: Agent, packet: dict[str, Any]) -> dict[str, Any]:
     """One isolated provider attempt; only the bounded review packet crosses the boundary."""
     provider = parent.cfg.get("provider") or providers.RESPONSES
-    if provider not in (*btw.PROVIDERS, providers.VENICE):
+    if provider not in (*btw.HTTP_PROVIDERS, *btw.ACP_PROVIDERS, providers.VENICE):
         return {}
     with tempfile.TemporaryDirectory(prefix="freehand-review-") as td:
         side = Agent(Path(td) / "request")
