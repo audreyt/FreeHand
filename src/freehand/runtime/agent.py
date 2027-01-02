@@ -1214,7 +1214,7 @@ class Agent:
     def save_meta(self) -> None:
         self.meta["elapsed_s"] = round(now() - self.meta["t0"], 1)
         write_json(self.state_dir / "meta.json", self.meta)
-        if self.active_goal:
+        if self.active_goal and not self.active_goal.superseded:
             self.save_goal(self.active_goal.snapshot())
 
     @staticmethod
@@ -1942,7 +1942,16 @@ class Agent:
         self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1),
                      **({"stop_requested": True} if requested else {}),
                      output=str(outfile), **({"background_id": outfile.stem} if background else {}))
-        return self._bash_output(outfile, len(f"$ {cmd}\n".encode()), rc, dur, timeout if killed else None)
+        result = self._bash_output(outfile, len(f"$ {cmd}\n".encode()), rc, dur, timeout if killed else None)
+        goal = self.active_goal
+        if goal:
+            # Bounded observations, not arbitrary stdout, commands, paths, environment or the lead's narrative.
+            counts = re.findall(r"\b(\d{1,8}) (passed|failed|skipped|errors?)\b", result[-1024:])[-8:]
+            executable = cmd.strip().split(maxsplit=1)[0] if cmd.strip() else ""
+            self.journal("review_receipt", scope=goal.evidence_scope, receipt=outfile.stem, exit_code=rc,
+                         executable=executable if executable in ("pytest", "git", "uv", "cargo", "bun") else "shell",
+                         reported_counts=counts, output_sha256=hashlib.sha256(result.encode()).hexdigest())
+        return result
 
     def _bash_output(self, outfile: Path, header: int, rc: int, dur: float, timeout: int | None) -> str:
         # A post-command hook or a later cleanup may remove the log, not the recorded exit.
@@ -2193,6 +2202,20 @@ class Agent:
         pending, _ = self.goal_receipts(state)
         return text + ("\nUnreported work:\n" + "\n".join(pending.values()) if pending else "")
 
+    def review_evidence(self, scope: str) -> dict[str, Any]:
+        path = self.log_dir / "journal.jsonl"
+        rows = {}
+        if path.is_file():
+            with path.open("rb") as stream:
+                for line in stream:
+                    try:
+                        row = json.loads(line)
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(row, dict) and row.get("kind") == "review_receipt" and row.get("scope") == scope:
+                        rows[row["receipt"]] = {k: row[k] for k in ("exit_code", "executable", "reported_counts", "output_sha256")}
+        return dict(list(rows.items())[-32:])
+
     def goal_receipts(self, state: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
         # Only immutable journal records are consulted. Never act on a PID from disk.
         pending, recent = {}, []
@@ -2258,6 +2281,16 @@ class Agent:
                 return "Pausing goal…"
             return "No goal running in this window."
         if busy:
+            if arg.startswith("edit ") and arg[5:].strip():
+                with self._cancel_lock:
+                    run = self.active_goal
+                    if run and run.state["status"] == "checking":
+                        run.edited_objective = arg[5:].strip()
+                        self._cancel.set()
+                    else:
+                        return "Stop the current turn first (Esc or /goal pause)."
+                interrupt()
+                return "Goal edited · review discarded · /goal resume to continue"
             return "Stop the current turn first (Esc or /goal pause)."
         if arg == "clear" or arg == "edit" or arg.startswith("edit "):
             try:
@@ -2271,7 +2304,10 @@ class Agent:
                         # Editing is local. It neither resets token usage nor authorizes a run while idle.
                         saved.pop("deriving", None)
                         saved.pop("criteria", None)
-                        saved.update(objective=arg[5:].strip(), status="paused", reason="Objective edited.")
+                        saved.pop("review_turn", None)
+                        saved.pop("review_hint", None)
+                        saved.update(objective=arg[5:].strip(), evidence_scope=uuid.uuid4().hex,
+                                     status="paused", reason="Objective edited.")
                         self.save_goal(saved)
                         return "Goal edited · /goal resume to continue"
                     (self.state_dir / "goal.json").unlink(missing_ok=True)
@@ -2357,7 +2393,16 @@ class Agent:
                 status, summary = "error", f"The turn failed unexpectedly ({type(exc).__name__})."
             finally:
                 run, self.active_goal = self.active_goal, None
-                if run and run.state["status"] == "active":
+                if run and getattr(run, "edited_objective", None):
+                    run.state.pop("criteria", None)
+                    run.state.pop("deriving", None)
+                    run.state.pop("review_turn", None)
+                    run.state.pop("review_hint", None)
+                    run.state.update(objective=run.edited_objective, evidence_scope=uuid.uuid4().hex)
+                if run and run.reviewed and run.outcome:
+                    run.state["review_turn"] = "ctx-" + self.transcript_sha
+                    self.save_goal(run.snapshot())
+                if run and not run.superseded and run.state["status"] in ("active", "checking"):
                     run.record("paused", "Run interrupted.", "Goal paused · /goal resume to continue", receipt=True)
             self.meta["status"] = "idle" if status in ("replied", "done") else status
             self.meta["finish_summary"] = None if status in ("replied", "done") else summary

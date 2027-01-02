@@ -1845,7 +1845,10 @@ class Interactive:
         if self.busy:
             self.stopping = True
             self.send_now_requested = False             # Esc overrules a send-now that has not stopped the turn yet
-            self.agent.cancel(keep_background=True)
+            if self.agent.background_jobs():
+                self.agent.cancel(keep_background=True)
+            else:
+                self.agent.cancel()
             self.questions.clear()
             self.refresh()
 
@@ -2287,7 +2290,7 @@ class Interactive:
         self.renderer.user(stripped, labels)
         for note in problems:
             self.renderer.info(Text(note, style="warn"))
-        self.start_turn(model_text, images, goal=goal)
+        self.start_turn(model_text, images, **({"goal": goal} if goal else {}))
         return "submitted"
 
     def shell(self, text: str) -> None:
@@ -2379,7 +2382,17 @@ class Interactive:
                 self.suggestion_turn = None
 
     def offer_suggestion(self) -> None:
-        if self.agent.cfg.get("next_question") is not True or not self.prompt:
+        if not self.prompt:
+            return
+        combined = suggestions.reviewed(self.agent, suggestions.turn_id(self.agent))
+        if combined is not None:
+            if (not self.busy and not self.prompt.buffer.text and not self.prefill and not self.asking
+                    and session.load_settings().get("next_question") is True):
+                self.suggestion_turn = combined["turn"]
+                self.suggestion = combined["text"]
+                self.refresh()
+            return
+        if self.agent.cfg.get("next_question") is not True:
             return
         turn = self.suggestion_turn = suggestions.turn_id(self.agent)
 
@@ -2447,6 +2460,8 @@ class Interactive:
                 if not finished:
                     with self.queue_lock:
                         finish()
+                        if self.agent.read_goal().get("review_turn") == suggestions.turn_id(self.agent):
+                            self.offer_suggestion()
                 self.refresh()
 
         self.worker = threading.Thread(target=work, name="freehand-turn", daemon=True)

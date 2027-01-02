@@ -240,6 +240,7 @@ def test_empty_reply_keeps_its_reasoning_when_the_api_reports_removed_input(tmp_
 
 
 @pytest.mark.parametrize("change", [False, True], ids=["resume", "edited-cutoff"])
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_goal_resume_keeps_deadline_across_retry_and_tool_free_report(tmp_path, monkeypatch, change):
     server = FakeResponses([[DEADLINE, call("get_goal", 1)],
                             [call("update_goal", 2, status="complete", reason="verified")], [say("done")]])
@@ -298,6 +299,7 @@ def timing(body):
 
 
 @pytest.mark.parametrize("case", ["idle", "restart", "edited-text"])
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_interleaved_goal_replays_only_its_own_clock(interleaved, case):
     a, mod, server = interleaved
     server.script.extend([[*TIMING[2:], call("get_goal", 2)],
@@ -325,6 +327,7 @@ def test_interleaved_goal_replays_only_its_own_clock(interleaved, case):
 
 
 @pytest.mark.parametrize("paused", [False, True])
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_interleaved_goal_survives_summary_and_another_restart(interleaved, paused):
     a, mod, server = interleaved
     a.add_user_context("long prefix" + "x" * 22000)
@@ -345,6 +348,7 @@ def test_interleaved_goal_survives_summary_and_another_restart(interleaved, paus
 
 
 @pytest.mark.parametrize("case", ["deleted", "changed", "forged", "changed-other"])
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_interleaved_goal_rejects_changed_deadlines(interleaved, case):
     a, mod, server = interleaved
     items = transcript(a.h)
@@ -364,6 +368,7 @@ def test_interleaved_goal_rejects_changed_deadlines(interleaved, case):
 
 
 @pytest.mark.parametrize("case", ["refusal", "expired", "changed"])
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_interleaved_goal_cannot_restart_or_extend_its_clock(interleaved, monkeypatch, case):
     a, _, server = interleaved
     if case == "expired":
@@ -383,6 +388,7 @@ def test_interleaved_goal_cannot_restart_or_extend_its_clock(interleaved, monkey
     assert a.meta["tool_calls"] == 1 and a.read_goal()["persistent_deadline"] == DEADLINE
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_edit_during_compaction_cannot_drop_goal_cutoff_before_dispatch(interleaved):
     a, _, server = interleaved
     a.add_user_context("old" + "x" * 22000)
@@ -401,6 +407,7 @@ def test_edit_during_compaction_cannot_drop_goal_cutoff_before_dispatch(interlea
     assert a.meta["transcript_edits"] == 1 and a.read_goal()["persistent_deadline"] == DEADLINE
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_resume_clock_follows_the_unrelated_task_including_its_queued_input(tmp_path, monkeypatch):
     def queue(body):
         a.queue_message("follow up")
@@ -430,6 +437,7 @@ def test_resume_clock_follows_the_unrelated_task_including_its_queued_input(tmp_
         server.close()
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_split_summary_replays_the_resumed_clock_before_retained_goal_work(interleaved):
     a, _, server = interleaved
     a.add_user_context("long prefix" + "x" * 22000)
@@ -449,6 +457,7 @@ def test_split_summary_replays_the_resumed_clock_before_retained_goal_work(inter
     assert items.index(DEADLINE) < next(i for i, item in enumerate(items) if item.get("name") == "get_goal")
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_editing_completed_goal_keeps_its_clock_through_an_accepted_summary(tmp_path, monkeypatch):
     def done(n):
         return call("update_goal", n, status="complete", reason="verified")

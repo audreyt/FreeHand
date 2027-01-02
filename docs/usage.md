@@ -606,6 +606,11 @@ not the conversation or files. Goals don't grant permission to publish, pay or t
 The default is 32 lead steps per start or resume. `--tokens N` limits the lead's cumulative uncached input plus
 output; the final billed request can exceed the limit. Worker usage is reported separately and is not capped
 by this budget. Use `--steps unlimited` or `--tokens unlimited` to explicitly remove a goal-specific limit.
-Completion requires reported evidence and review of pending managed results; it is the lead's own check, not
-independent verification. Following an interruption, inspect recorded exits and actual files before retrying
+A completion request triggers one tool-free sidecar audit on the configured provider. The audit sees the objective,
+criteria, lead claim and bounded goal-scoped Bash receipts (exit code, recognized executable, reported test counts
+and output digest), not raw command output. Its reply includes a verdict, cited receipts and an optional next-message
+suggestion. Accepting a suggestion only fills the composer. Disabling suggestions does not disable the audit.
+A missing, invalid, unsupported or over-budget audit leaves the goal in `pending_review`; it never falls back to
+lead self-approval. Use `/goal` for the reason. Pause or edit during review to discard the result. An audit is a
+model judgment about the available evidence, not a CI attestation. A standalone runtime without a sidecar cannot approve. Following an interruption, inspect recorded exits and actual files before retrying
 an uncertain operation. A recovery notice does not re-execute a command.

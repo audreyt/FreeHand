@@ -1,3 +1,4 @@
+# not Bend: upstream pytest fixtures for session and provider I/O.
 import argparse
 import hashlib
 import os
@@ -143,3 +144,16 @@ def default_profile(tmp_path_factory, monkeypatch, isolated_home):
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: profile))
     monkeypatch.setenv("FREEHAND_HOME", str(profile / ".freehand"))
     return profile / ".freehand"
+
+
+@pytest.fixture
+def scripted_goal_reviewer(monkeypatch):
+    """Lead-loop tests script independent evidence and the reviewer, just as they script the lead.
+
+    test_goal_review exercises real journal selection, wire requests, budgets, invalidation and UI reuse.
+    Do not use this fixture for reviewer integration tests.
+    """
+    from freehand import suggestions
+    monkeypatch.setattr(suggestions, 'review_observations', lambda parent, scope: {'fixture': {'exit_code': 0}})
+    monkeypatch.setattr(suggestions, 'review_goal', lambda parent, packet: {
+        'verdict': 'pass', 'receipts': ['fixture'], 'reason': 'Reviewed fixture.', 'suggestion': ''})

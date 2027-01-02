@@ -1182,6 +1182,7 @@ def test_web_e2e_the_opening_animation_ends_as_the_sidebar_logo_and_plays_once_p
         srv.close()
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_web_e2e_goal_menu_and_slow_first_send_then_budget_pause_edit_and_resume(tmp_path, chrome_page):
     srv = FakeResponses([[say("Partial")], [call("update_goal", 2, status="complete", reason="Checked output")], [say("Finished.")]])
     httpd = _serve_page(tmp_path, srv, chrome_page)
@@ -1222,3 +1223,20 @@ def test_web_e2e_goal_menu_and_slow_first_send_then_budget_pause_edit_and_resume
         httpd.shutdown()
         httpd.server_close()
         srv.close()
+
+
+def test_web_review_hint_is_only_a_draft(tmp_path, chrome_page):
+    session.save_setting('next_question', True)
+    decision = {'verdict': 'pending', 'reason': 'Missing suite run.', 'receipts': [], 'suggestion': 'Check the suite'}
+    srv = FakeResponses([[call('bash', 1, command='true')],
+                         [call('update_goal', 2, status='complete', reason='Checked')], [say(json.dumps(decision))]])
+    httpd = _serve_page(tmp_path, srv, chrome_page)
+    try:
+        _type(chrome_page, '/goal Verify the suite'); _press(chrome_page, 'Enter', 13)
+        chrome_page.wait_for("!$('next-question').hidden && $('next-question-text').textContent === 'Check the suite'")
+        assert chrome_page.eval("input.value === ''") and len(srv.requests) == 3
+        _press(chrome_page, 'Tab', 9)
+        chrome_page.wait_for("input.value === 'Check the suite'")
+        assert len(srv.requests) == 3 and chrome_page.eval('!view.state.busy') and not chrome_page.exceptions
+    finally:
+        httpd.shutdown(); httpd.server_close(); srv.close()

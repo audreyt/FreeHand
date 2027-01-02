@@ -380,6 +380,7 @@ def test_browser_wakes_for_both_commands_in_completion_order(tmp_path, page):
         (work / "ready2").touch()
         web.stop(httpd, model)
 @pytest.mark.parametrize("early", [False, True], ids=["milestone", "premature-completion"])
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_goal_waits_for_unseen_results_without_extra_model_calls(tmp_path, early):
     milestone = call("update_goal", 3, status="complete", reason="Too soon") if early else say("Waiting for it")
     srv = FakeResponses([[call("create_goal", 1, objective="Verify failure handling")],
@@ -419,6 +420,7 @@ def test_goal_waits_for_unseen_results_without_extra_model_calls(tmp_path, early
         srv.close()
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_goal_pause_cancels_wait_and_cannot_wake_or_leak_into_next_turn(tmp_path):
     srv = FakeResponses([[call("bash", 1, command="sleep 30", background=True)], [say("Waiting")],
                          [say("Ordinary answer")], [call("update_goal", 2, status="complete", reason="Checked")],
