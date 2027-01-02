@@ -1,0 +1,29 @@
+{
+  "format": "b2r-mutations-v1",
+  "mutations": [
+    {
+      "name": "accept_unreviewed",
+      "find": "evidence && (reviewed && defined)",
+      "replace": "evidence && defined",
+      "expect": {
+        "law": "unseen_blocks_completion"
+      }
+    },
+    {
+      "name": "accept_without_evidence",
+      "find": "evidence && (reviewed && defined)",
+      "replace": "reviewed && defined",
+      "expect": {
+        "law": "no_evidence_no_completion"
+      }
+    },
+    {
+      "name": "deny_everything",
+      "find": "evidence && (reviewed && defined)",
+      "replace": "False{}",
+      "expect": {
+        "law": "verified_can_complete"
+      }
+    }
+  ]
+}

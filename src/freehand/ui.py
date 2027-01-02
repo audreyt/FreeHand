@@ -46,7 +46,7 @@ from rich.text import Text
 
 from freehand import (__version__, attachments, brand, btw, cli, connections, export, hooks, inputs, meter, questions,
                       rewinds, session, style, suggestions, tui, updates, usercommands)
-from freehand.runtime import auth, osutil, providers
+from freehand.runtime import auth, goals, osutil, providers
 from freehand.runtime.agent import (PRICING, Agent, Cancelled, Resume, SessionBusy, base_model, catalog_pricing,
                                     estimate_tokens, image_part, plan_signs)
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots, warm_async
@@ -71,6 +71,7 @@ COMMAND_GROUPS = [
         "/resume": "switch to an earlier session (ctrl+a: every folder's; ctrl+r renames, ctrl+d deletes)",
         "/rename": "give this session a title",
         "/status": "model, credentials, context and cost of this session",
+        "/goal": "start, inspect, pause or resume a session goal",
         "/ps": "list this session's running background commands",
         "/stop": "stop a background command by ID (/stop t001_c1)",
         "/quit": "leave (Ctrl-D also works)",
@@ -1109,6 +1110,9 @@ class Renderer:
             self.tool_start(data["name"], data["args"])
         elif kind == "tool_end":
             self.tool_end(data["name"], data["args"], str(data["result"]))
+        elif kind == "goal":
+            self.settle()
+            self.notice(data["note"], "warn" if data["status"] in ("blocked", "paused") else "dim")
         elif kind == "compaction_start":
             self.spinner.start("compacting context")
         elif kind in ("compaction", "compaction_failed"):
@@ -1496,6 +1500,11 @@ class Renderer:
                     "images_before": entry.get("images_before"), "images_after": entry.get("images_after"),
                     "viewed": entry.get("viewed")}
             self.images_viewed(data) if data["viewed"] else self.context_edit(data)
+        elif k == "goal":
+            if entry["status"] in ("paused", "blocked", "budget_limited", "usage_limited") and self.in_turn:
+                self.close_turn(Text(clean(entry["note"]), style="warn"))
+            else:
+                self("goal", entry)
         elif k in ("compaction", "compaction_failed"):
             self.notice(compaction_note(entry), "warn" if entry.get("error") else "dim")
         elif k == "interrupt":
@@ -1800,6 +1809,11 @@ class Interactive:
 
     def footer_parts(self) -> tuple[str, float | None, str]:
         head, tail = footer_parts(self.agent)
+        run = self.agent.active_goal
+        if run:
+            tokens = run.snapshot()["tokens_used"]
+            budget = run.state.get("token_budget")
+            head += f" · goal {kfmt(tokens)}" + (f"/{kfmt(budget)}" if budget else "")
         return head, self.context_level(), tail
 
     def status_payload(self) -> dict[str, Any]:
@@ -2204,7 +2218,22 @@ class Interactive:
         if cmd in ALIASES:
             stripped = ALIASES[cmd] + stripped[len(cmd):]
             cmd = ALIASES[cmd]
-        if stripped.startswith("/") and cmd in COMMANDS:
+        # Do not treat pasted instructions or an expanded macro as authorization.
+        goal = goals.argument(stripped) if cmd else None
+        if goal is not None:
+            goal = self.expand_pastes(goal)
+            try:
+                if goal == "edit" and not self.busy and (saved := self.agent.read_goal()):
+                    self.prefill = "/goal edit " + saved["objective"]
+                    return None
+                response = self.agent.goal_command(goal, self.busy, self.interrupt)
+            except OSError as exc:
+                response = f"/goal failed: {exc}"
+            if response is not None:
+                self.renderer.command(stripped)
+                self.say(response)
+                return None
+        elif stripped.startswith("/") and cmd in COMMANDS:
             if cmd != "/btw":  # a side question belongs only in its temporary window
                 self.renderer.command(stripped)
             guard = self.agent.hold_background_wait() if cmd == "/model" and self.busy else contextlib.nullcontext()
@@ -2224,8 +2253,8 @@ class Interactive:
                     where = f": {exc.filename}" if exc.filename else ""
                     self.say(f"{cmd} failed, {exc.strerror or exc}{where}", "err")
                     return None
-        model_text: str | None = None
-        if re.fullmatch(r"/[a-z0-9][a-z0-9_-]*", cmd):
+        model_text: str | None = stripped if goal is not None else None
+        if goal is None and re.fullmatch(r"/[a-z0-9][a-z0-9_-]*", cmd):
             # a command of your own, a skill by name, /init or /review: its text is the message
             model_text = usercommands.expand(self.cwd, stripped, project=self.trusted(), taken=COMMANDS)
         if model_text is None and re.fullmatch(r"/[a-z0-9_-]+", cmd):
@@ -2258,7 +2287,7 @@ class Interactive:
         self.renderer.user(stripped, labels)
         for note in problems:
             self.renderer.info(Text(note, style="warn"))
-        self.start_turn(model_text, images)
+        self.start_turn(model_text, images, goal=goal)
         return "submitted"
 
     def shell(self, text: str) -> None:
@@ -2375,7 +2404,8 @@ class Interactive:
         self.suggestion_timer.daemon = True
         self.suggestion_timer.start()
 
-    def start_turn(self, text: str | Resume, images: list[tuple[str, bytes]] | None = None) -> None:
+    def start_turn(self, text: str | Resume, images: list[tuple[str, bytes]] | None = None, *,
+                   goal: str | None = None) -> None:
         self.dismiss_suggestion()
         self.agent.reset_cancel()
         self.busy, self.stopping, self.quit_requested = True, False, False
@@ -2394,10 +2424,10 @@ class Interactive:
             finished = False
             try:
                 message: str | Resume | None = text
-                attached = images or []
+                attached, objective = images or [], goal
                 while message:
-                    sent = self.send(message, attached)
-                    attached = []
+                    sent = self.send(message, attached, **({"goal": objective} if objective else {}))
+                    attached, objective = [], None
                     with self.queue_lock:
                         if not sent and not self.send_now_requested:
                             break
@@ -2491,7 +2521,8 @@ class Interactive:
             app.invalidate()
         tui.redraw_questions()                    # a picker open over the log draws it too, as it grows
 
-    def send(self, text: str | Resume, images: list[tuple[str, bytes]] | None = None) -> bool:
+    def send(self, text: str | Resume, images: list[tuple[str, bytes]] | None = None, *,
+             goal: str | None = None) -> bool:
         """Run one turn (in the working thread). Returns False when the turn was interrupted or failed."""
         self.agent.sync()                    # turns run meanwhile by another Freehand on this session come first
         session.apply_conversation_settings(self.agent)
@@ -2538,7 +2569,7 @@ class Interactive:
 
         status = ""
         try:
-            status, summary = self.agent.submit(text, [p for p in parts if p], clear_cancel=False, on_cancel=stopped)
+            status, summary = self.agent.submit(text, [p for p in parts if p], clear_cancel=False, on_cancel=stopped, **({"goal": goal} if goal else {}))
         except (Cancelled, KeyboardInterrupt):
             self.agent.tools_gate = None
             self._said = ""
@@ -2580,6 +2611,8 @@ class Interactive:
                     "This may incur charges." if self.agent.meta.get("retry_compaction") else
                     "This request still needs more space. Try a smaller attachment or a shorter selection.")
             self.renderer.close_turn(Text(f"{summary}. {hint}", style="err"))
+        elif goal and status.startswith("stopped_"):
+            self.renderer.close_turn(Text(clean(summary), style="warn"))
         elif status not in ("replied", "done"):
             self.renderer.close_turn(Text(f"{status}: {summary}", style="err"))
         else:
@@ -2905,6 +2938,8 @@ class Interactive:
         skills = len(session.skills(self.cwd, cfg.get("project_instructions", True) is not False))
         grid.add_row("Extras", f"{servers} MCP server{'s' * (servers != 1)} (/mcp) · "
                                f"{skills} skill{'s' * (skills != 1)} (/skills)")
+        if self.agent.read_goal():
+            grid.add_row("Goal", Text(clean(self.agent.goal_status())))
         grid.add_row("Session", short_path(self.dir))
         self.renderer.info(grid)
 
@@ -3263,6 +3298,7 @@ class Interactive:
             calls = m["model_calls"]
             self.say(f"This session: {calls} model call{'s' * (calls != 1)} · in {m['input_tokens']:,}{cached} · "
                      f"out {m['output_tokens']:,}{cost}")
+            self.say(self.agent.worker_summary())
             if m.get("auth") == "chatgpt":           # the plan's limits are ChatGPT's to show
                 self.say(f"Your ChatGPT plan's usage: {auth.USAGE_URL}", "dim")
         elif cmd == "/login":

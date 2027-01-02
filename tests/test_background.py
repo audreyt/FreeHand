@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import threading
+from contextlib import closing, contextmanager
 
 import pytest
 
@@ -16,6 +17,25 @@ from repl_driver import Driver, wait_until
 import test_web_e2e_more as web
 
 page = web.page
+
+
+@contextmanager
+def terminal(work, srv):
+    session.save_setting("api_base", srv.url)
+    work.mkdir(exist_ok=True)
+    with closing(srv):
+        driver = Driver(session.create(work, interactive=True), work)
+        try:
+            yield driver
+        finally:
+            driver.app.agent.cancel()
+            driver.quit()
+
+
+def stopped_job(directory):
+    receipt, = [e for e in export.journal(directory) if e["kind"] == "tool_result" and e.get("background_id")]
+    # Windows job objects return an exit code rather than a POSIX signal.
+    assert receipt["stop_requested"] and receipt["exit_code"] != 0
 
 
 def test_background_wakes_after_reply_without_user_or_polling(tmp_path):
@@ -359,3 +379,61 @@ def test_browser_wakes_for_both_commands_in_completion_order(tmp_path, page):
         (work / "ready1").touch()
         (work / "ready2").touch()
         web.stop(httpd, model)
+@pytest.mark.parametrize("early", [False, True], ids=["milestone", "premature-completion"])
+def test_goal_waits_for_unseen_results_without_extra_model_calls(tmp_path, early):
+    milestone = call("update_goal", 3, status="complete", reason="Too soon") if early else say("Waiting for it")
+    srv = FakeResponses([[call("create_goal", 1, objective="Verify failure handling")],
+                         [call("bash", 2, command="until test -f ready; do sleep .05; done; exit 17",
+                               background=True, timeout_s=15)], [milestone],
+                         [call("update_goal", 4, status="complete", reason="Observed exit 17")], [say("Verified")]])
+    agent = Agent(make_session(tmp_path, srv.url))
+    agent.start()
+    waiting = threading.Event()
+    answer = []
+
+    def observe(kind, data):
+        if kind == "background_wait":
+            waiting.set()
+
+    def submit():
+        answer.append(agent.submit("verify", goal="--derive --steps 5 verify"))
+
+    agent.observer = observe
+    worker = threading.Thread(target=submit)
+    worker.start()
+    try:
+        assert waiting.wait(5) and worker.is_alive() and len(srv.requests) == 3
+        assert agent.read_goal()["status"] == "active"
+        (tmp_path / "work" / "ready").touch()
+        worker.join(5)
+        assert answer == [("replied", "Verified")] and len(srv.requests) == 5
+        wake = json.dumps(srv.requests[3]["input"])
+        assert wake.count("background bash t002_c1 completed") == 1 and "[exit 17," in wake
+        assert ("Inspect pending background results" in wake) == early
+        assert "goal turn 2" not in wake
+        assert agent.read_goal()["status"] == "complete" and agent.read_goal()["steps"] == 5
+        assert not agent.background_jobs() and not agent.provider.open_calls(agent.items)
+    finally:
+        agent.cancel()
+        worker.join(5)
+        srv.close()
+
+
+def test_goal_pause_cancels_wait_and_cannot_wake_or_leak_into_next_turn(tmp_path):
+    srv = FakeResponses([[call("bash", 1, command="sleep 30", background=True)], [say("Waiting")],
+                         [say("Ordinary answer")], [call("update_goal", 2, status="complete", reason="Checked")],
+                         [say("Done")]])
+    with terminal(tmp_path, srv) as drv:
+        drv.send("/goal verify cancellation\r")
+        wait_until(lambda: drv.app.renderer.phase == "background", timeout=5, what="goal waiting")
+        drv.send("/goal pause\r")
+        drv.wait_idle(5)
+        a = drv.app.agent
+        assert a.read_goal()["status"] == "paused" and len(srv.requests) == 2
+        assert not a.background_jobs()
+        stopped_job(a.h)
+        drv.turn("ordinary message")
+        assert a.read_goal()["status"] == "paused" and len(srv.requests) == 3
+        assert "background bash t001_c1 completed" not in json.dumps(srv.requests[2]["input"])
+        drv.turn("/goal resume")
+        assert a.read_goal()["status"] == "complete" and len(srv.requests) == 5

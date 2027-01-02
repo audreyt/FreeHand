@@ -1,0 +1,79 @@
+[
+  {
+    "fn": "can_complete",
+    "args": [
+      false,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "can_complete",
+    "args": [
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "can_complete",
+    "args": [
+      false,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "can_complete",
+    "args": [
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "can_complete",
+    "args": [
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "can_complete",
+    "args": [
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "can_complete",
+    "args": [
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "can_complete",
+    "args": [
+      true,
+      true,
+      true
+    ],
+    "expected": true
+  },
+  {
+    "fn": "default_steps",
+    "args": [],
+    "expected": 32
+  }
+]

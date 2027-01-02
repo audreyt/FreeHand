@@ -2148,6 +2148,12 @@ function showEvent(ev) {
       break;
     case "user":
       noticeArrival(ev);
+      // The server can accept and finish a turn before its HTTP acknowledgement reaches this tab.
+      if (!view.replaying && ev.submission && view.sending === ev.submission) {
+        view.sending = false;
+        view.relist = true;
+        loadOverview().catch(() => {});
+      }
       if (!view.replaying) log.querySelector(".welcome")?.remove();
       const preview = !view.replaying && !ev.queued && log.querySelector(".you.pending-first");
       if (preview) preview.remove();
@@ -2313,6 +2319,11 @@ function showEvent(ev) {
         if (reply) settleAsked(tool, reply, ev.asked_at ? ev.asked_at * 1000 : 0);
         else endTool(tool, ev);
       }
+      break;
+    case "goal":
+      closeBlocks();
+      endGroup();
+      add(el("div", "note", ev.note));
       break;
     case "compaction_start":
       closeBlocks();
@@ -5994,8 +6005,10 @@ async function send(mode = "steer") {
       return;
     }
   }
-  view.sending = true;
+  const submission = globalThis.crypto?.randomUUID?.() || true;
+  view.sending = submission;
   view.sentAt = Date.now();
+  const literal = /^\s/.test(input.value) && (SESSION_COMMANDS.has(text.split(/\s/, 1)[0]) || /^create a goal:/i.test(text));
   window.freehandSuggestions?.cancel();  // Clearing the sent draft must not revive the previous turn's hint.
   const images = view.images, files = view.files;
   let key = draftKey();
@@ -6058,15 +6071,28 @@ async function send(mode = "steer") {
     view.sentPics = pics;
     const body = { mode, text: message, images: images.map(({ name, data }) => ({ name, data })) };
     const sentSession = view.session, sentState = view.state;
+    if (literal) body.literal = true;
+    if (submission !== true) body.submission = submission;
     const previews = sentImageURLs;
-    const { result } = await api(at("message"), body);
+    const { result, note, objective } = await api(at("message"), body);
     // Wait for acceptance: giveBack() needs the original URLs on failure. Navigation can beat the reply.
     for (const url of pics || []) {
       if (!url.startsWith("blob:")) continue;
       if (previews === sentImageURLs) previews.add(url);
       else URL.revokeObjectURL(url);
     }
-    if (view.session !== sentSession) return;
+    if (view.sending !== submission || view.session !== sentSession) return;
+    if (result === "edit_goal") {
+      view.sentPics = null;
+      putInInput(`/goal edit ${objective}`);
+      return;
+    }
+    if (result === "notice") {
+      view.sentPics = null;
+      if (images.length || files.length) giveBack();
+      notice(note);
+      return;
+    }
     if (result === "queued") {
       first?.remove();
       view.sentPics = null;
@@ -6085,6 +6111,7 @@ async function send(mode = "steer") {
       view.relist = true;                             // and again once it is on disk: see model_call
     }
   } catch (err) {
+    if (view.sending !== submission) return;
     view.sentPics = null;
     giveBack();
     notice(err.message);
@@ -6093,7 +6120,7 @@ async function send(mode = "steer") {
     clearTimeout(delay);
     first?.querySelector(".starting")?.remove();
     settleSend();
-    view.sending = false;
+    if (view.sending === submission) view.sending = false;
   }
 }
 
@@ -6252,6 +6279,7 @@ async function askSide(thread, text) {
 }
 
 // Commands handled in the page, not sent as messages in the conversation.
+const SESSION_COMMANDS = new Set(["/goal", "/ps", "/stop"]);
 const COMMANDS = [
   ["/new", "start a new session in this folder", () => clearSession()],
   ["/btw", "ask a side question without interrupting the model",
@@ -6295,7 +6323,7 @@ function submitCommand(text) {
     found[2](text.slice(name.length).trim());
     return "ran";
   }
-  if (view.commands.some((c) => `/${c.name}` === name.toLowerCase())) return "message";
+  if (SESSION_COMMANDS.has(name) || view.commands.some((c) => `/${c.name}` === name.toLowerCase())) return "message";
   if (name.slice(1).includes("/") || name === "/") return "message";
   const near = [...COMMANDS.map((c) => c[0]), ...view.commands.map((c) => `/${c.name}`)]
     .find((c) => c.slice(1, 3) === name.slice(1, 3));
@@ -6367,6 +6395,7 @@ async function suggest() {
   const before = input.value.slice(0, input.selectionStart);
   if (/^\/[\w-]*$/.test(before)) {
     const word = before.toLowerCase();
+    if (SESSION_COMMANDS.has(before)) { hidePopup(); return; }  // Enter on the complete command submits it.
     const items = [...COMMANDS.filter((c) => c[0].startsWith(word)).map(([key, detail, run]) => ({ key, detail, run })),
                    ...view.commands.filter((c) => `/${c.name}`.startsWith(word))
                      .map((c) => ({ key: `/${c.name}`, detail: c.description, message: true }))];
@@ -6439,7 +6468,8 @@ function help() {
                   ...(desktop ? [[`${MOD}F`, "find in this conversation"]] : []),
                   ["@", "mention a file"], ["!command", "run in your own shell and share it"],
                   ["!!command", "run without sharing"], ...COMMANDS.map(([k, d]) => [k, d]),
-                  ...view.commands.map((c) => [`/${c.name}`, `${c.description} (sent to the model)`])];
+                  ...view.commands.map((c) => [`/${c.name}`, SESSION_COMMANDS.has(`/${c.name}`)
+                    ? c.description : `${c.description} (sent to the model)`])];
     for (const [key, detail] of rows) {
       const row = el("button");
       row.type = "button";
