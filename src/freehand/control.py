@@ -959,7 +959,7 @@ class Controller:
             message: str | Resume | None = text
             effort = None
             while message:
-                finished_turn = self._turn_with_effort(message, images, effort, goal=goal)
+                finished_turn = self._turn_with_effort(message, images, effort, **({"goal": goal} if goal else {}))
                 goal = None
                 with self.lock:
                     if self.send_next:
