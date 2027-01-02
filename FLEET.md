@@ -13,7 +13,7 @@ not `freehand --version`, to identify an installation.
 | [Claude Agent #935](https://github.com/microsoft/FreeHand/pull/935) & Mythos discovery | `aaab36440100c4ec1e67737b37054c1870bf9b2c` | `7987fe0`, `988284f`, `3d85e52`, `0b74b71` (`#1401` price rows dropped — now upstream) |
 | [Mistral Vibe ACP](docs/mistral-vibe.md) | local integration, official `vibe-acp 3.2.9` | `18ab92c`, `b073522` |
 | [Snapshot budget policy](policy/snapshots/kernel.bend) | local fix, proved Bend kernel and lock release | `8121e61`, `88a3b93`, `5821fb8`, `05d564c` |
-| [OSC 7577 program resume #1050](https://github.com/microsoft/FreeHand/pull/1050) | `824b474` | `32e5fee`, `691d5a8`, `e99256e`, `0c886e7` (source only; [Rex opt-in](docs/config.md)) |
+| [OSC 7577 program resume #1050](https://github.com/microsoft/FreeHand/pull/1050) | `824b474` | `32e5fee`, `691d5a8`, `e99256e`, `0c886e7` ([Rex configuration](docs/config.md)) |
 | [Public Grok batches](docs/grok-public.md) | isolated Grok ACP dialect | `0dbe92a` |
 | Shared ACP sidecars for `/btw` & suggestions | warm stateless sidecar layered on upstream `#1499` & `#1500` | `d2f0599` |
 | [Venice E2EE near-v4](docs/venice-e2ee.md) | isolated provider with attested sealing & receipt gating | `b857c5f` |
@@ -60,7 +60,21 @@ project data between installations. `anthropic` remains the separate API-key pro
 [Mistral Vibe](docs/mistral-vibe.md) uses a separate `mistral-vibe==3.2.9` environment. Install `vibe-acp` on
 PATH and use `vibe-acp --setup` on each host that needs sign-in.
 
-## Current build — upstream reconciliation (2027-01-02)
+## Current build — Rex program resume (2027-01-02)
+
+- Source `684e02b91452ccf9c5dd2108703e3c949220504c`, tree `531c59018993390856fff81c761ff82b26c77a81`.
+  Wheel SHA-256 `a4bc2a86e5fb107e107024fd34aa1d401a2176d56998f3785acadb1bcb697738`.
+  Verified all 127 package files: 121 source files plus the six client-only Vibe/ACP files from `9b72bdf1`.
+- Max, Min, Pro, Air, MSI, DGX and Jun passed the installation, provider, offline goal and 13 transport checks.
+  Each live Rex server reloaded its existing configuration with the `freehand --resume <name>` rule added.
+  On each host, an offline session reported the exact ID and directory as chosen and trusted. `/quit` cleared it.
+  Only the isolated test server was restarted. Existing Freehand processes keep their old code until relaunched.
+  The rule does not trust extra flags, and restoring a session does not submit a turn.
+- Rollback: `bash ~/.local/share/freehand-fleet/rex-684e02b-a4bc2a86/activate.sh rollback` on the affected host
+  restores `reconciled-3ba0b28-9b72bdf1`. The same directory contains `init.previous` and `init.next`.
+  To undo the rule, remove only the added entry from `~/.config/rex/init.lua`, then `rex config check && rex config reload`.
+
+## Previous build — upstream reconciliation (2027-01-02)
 
 - Upstream base: `aa9bb6950bb522799d1bdce11ca6509df4785860` (`microsoft/FreeHand` `main`, through `#1571`).
 - Runtime commit `3ba0b28ed0570f2bac6f0833f5d5da548f59e09f`, source tree `534f68aa1d1a1ac50fd6c76efc3fc08431b2c56b`,
