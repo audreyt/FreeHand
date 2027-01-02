@@ -13,6 +13,7 @@ not `freehand --version`, to identify an installation.
 | [Claude Agent #935](https://github.com/microsoft/FreeHand/pull/935) & Mythos discovery | `aaab36440100c4ec1e67737b37054c1870bf9b2c` | `7987fe0`, `988284f`, `3d85e52`, `0b74b71` (`#1401` price rows dropped — now upstream) |
 | [Mistral Vibe ACP](docs/mistral-vibe.md) | local integration, official `vibe-acp 3.2.9` | `18ab92c`, `b073522` |
 | [Snapshot budget policy](policy/snapshots/kernel.bend) | local fix, proved Bend kernel and lock release | `8121e61`, `88a3b93`, `5821fb8`, `05d564c` |
+| [OSC 7577 program resume #1050](https://github.com/microsoft/FreeHand/pull/1050) | `824b474` | `32e5fee`, `691d5a8`, `e99256e`, `0c886e7` (source only; [Rex opt-in](docs/config.md)) |
 | [Public Grok batches](docs/grok-public.md) | isolated Grok ACP dialect | `0dbe92a` |
 | Shared ACP sidecars for `/btw` & suggestions | warm stateless sidecar layered on upstream `#1499` & `#1500` | `d2f0599` |
 | [Venice E2EE near-v4](docs/venice-e2ee.md) | isolated provider with attested sealing & receipt gating | `b857c5f` |
