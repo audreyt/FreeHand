@@ -32,9 +32,21 @@ def _f1():
     return _check(32, 'Nat')
 
 
+def _f2(p0, p1, p2, p3):
+    _check(p0, 'Bool')
+    _check(p1, 'Bool')
+    _check(p2, 'Bool')
+    _check(p3, 'Bool')
+    v0 = p2 and p3
+    v1 = p1 and v0
+    v2 = p0 and v1
+    return _check(v2, 'Bool')
+
+
 FUNCTIONS = {
     "can_complete": _f0,
     "default_steps": _f1,
+    "review_pass": _f2,
 }
 for _name, _function in FUNCTIONS.items():
     if (_name.isascii() and _name.isidentifier() and not _name.startswith('_')

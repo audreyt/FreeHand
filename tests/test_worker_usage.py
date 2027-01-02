@@ -12,6 +12,8 @@ from freehand.runtime.agent import Agent, write_json
 from repl_driver import Driver, wait_until
 
 
+import pytest
+
 def create(parent, work, **usage):
     d = session.create(work, interactive=False)
     info = json.loads((d / "session.json").read_text())
@@ -47,6 +49,7 @@ def test_direct_and_nested_sessions_count_once_and_only_live_workers_are_active(
     assert not workers.usage(session.fork(lead.h), lead.meta)["sessions"]
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_goal_propagates_scope_and_reports_combined_usage_without_budgeting_it(tmp_path, isolated_home):
     srv = FakeResponses([])
     try:
@@ -90,6 +93,7 @@ def test_terminal_usage_is_local_and_labels_scope(tmp_path, isolated_home):
         drv.quit()
 
 
+@pytest.mark.usefixtures('scripted_goal_reviewer')
 def test_goal_resume_keeps_worker_scope_but_a_new_goal_is_separate(tmp_path, isolated_home):
     srv = FakeResponses([[say("partial")], [call("update_goal", 1, status="complete", reason="Checked usage")], [say("complete")],
                          [call("update_goal", 2, status="complete", reason="Checked usage")], [say("other goal complete")]])

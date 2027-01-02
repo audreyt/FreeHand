@@ -75,5 +75,165 @@
     "fn": "default_steps",
     "args": [],
     "expected": 32
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      false,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      false,
+      true,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      false,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      false,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      false,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      false,
+      true,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "expected": false
+  },
+  {
+    "fn": "review_pass",
+    "args": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "expected": true
   }
 ]

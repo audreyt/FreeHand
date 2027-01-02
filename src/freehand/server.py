@@ -1772,6 +1772,8 @@ class Handler(BaseHTTPRequestHandler):
                         return {"result": "edit_goal", "objective": saved["objective"]}
                     response = c.agent.goal_command(goal, c.busy, c.interrupt)
                     if response is not None:
+                        if goal == "clear" or goal.startswith("edit ") or goal == "pause":
+                            c.invalidate_suggestion()
                         return {"result": "notice", "note": response}
                 else:
                     text = hub.expand(c, text)

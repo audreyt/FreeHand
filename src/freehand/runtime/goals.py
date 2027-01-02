@@ -22,7 +22,7 @@ HELP = ("/goal <objective> starts work. /goal shows status, time and tokens. /go
         "Tokens are cumulative; steps are per run. Existing cost and usage limits apply.")
 USAGE = ("Use /goal [--derive] [--tokens N] [--steps N] <objective> or /goal resume [--tokens N] [--steps N]. "
          "N: positive integer or unlimited.")
-RESUMABLE = {"active", "checking", "paused", "blocked", "budget_limited", "usage_limited"}
+RESUMABLE = {"pending_review", "active", "checking", "paused", "blocked", "budget_limited", "usage_limited"}
 CREATE = {
     "type": "function", "name": "create_goal",
     "description": ("Define the verifiable objective once, after investigating the user's explicit request. "
@@ -164,6 +164,10 @@ class Run:
         if not self.resumed:
             self.state["worker_scope"] = uuid.uuid4().hex
         self.scope = self.state["worker_scope"]
+        self.state.pop("review_turn", None)
+        self.state.pop("review_hint", None)
+        self.evidence_scope = self.state.setdefault("evidence_scope", self.scope)
+        self.reviewed = self.superseded = False
         self.state.update(status="active", reason="")
         self.start = agent.meta["turn"]
         self.started = time.monotonic()
@@ -227,6 +231,9 @@ class Run:
     def finish(self, status: str, summary: str) -> tuple[str, str]:
         if self.outcome:
             result, reason = self.outcome
+            if result == "pending_review":
+                self.record(result, reason, "Goal pending review · " + reason, receipt=True)
+                return "stopped_goal_review", "Goal pending review · " + reason
             if result == "complete":
                 note = "Goal complete · " + usage(self.snapshot())
                 if reason and (not summary or status != "replied"):
@@ -276,6 +283,7 @@ class Run:
             state["worker_usage"] = workers.usage(self.agent.h, self.agent.meta, state)
             if state.get("token_budget"):
                 state["remaining_tokens"] = max(0, state["token_budget"] - state["tokens_used"])
+            state.pop("evidence_scope", None)
             state.pop("worker_scope", None)
             return json.dumps(state, ensure_ascii=False)
         if name == "create_goal":
@@ -292,6 +300,7 @@ class Run:
             self.reset_audit()
             self.record("active", "", "Goal criteria added · /goal to inspect")
             current = self.snapshot()
+            current.pop("evidence_scope", None)
             current.pop("worker_scope", None)
             current.pop("persistent_deadline", None)
             return json.dumps(current, ensure_ascii=False)
@@ -312,6 +321,8 @@ class Run:
         if status == "blocked" and self.goal_turn < 3:
             self.pending = True
             return "The goal is still active. Recheck the blocker next turn without repeating unsafe actions."
+        if status == "complete":
+            return self.review_completion(reason)
         self.outcome = status, " ".join(reason.split())[:1000]
         # A lost connection during the optional final report must not undo an accepted update.
         self.state.update(status=status, reason=self.outcome[1])
@@ -319,6 +330,47 @@ class Run:
         state.pop("worker_scope", None)
         return json.dumps({**state, "status": status, "reason": self.outcome[1],
                            "next": "Report the result to the user. No further work or tool calls."}, ensure_ascii=False)
+
+    def review_completion(self, claim: str) -> str:
+        a = self.agent
+        self.reviewed = True
+        packet = {"objective": self.state["objective"], "criteria": self.state.get("criteria", ""),
+                  "claim": claim[:1000], "observations": {},
+                  "want_suggestion": a.cfg.get("next_question") is True}
+        original = (self.scope, self.evidence_scope, packet["objective"], packet["criteria"])
+        budget = not (self.limit() or a._budget_stop())
+        result = {}
+        self.record("checking", "Review requested.", "Checking goal evidence")
+        if budget:
+            try:
+                from freehand.suggestions import review_goal, review_observations
+                packet["observations"] = review_observations(a, self.evidence_scope)
+                result = review_goal(a, packet)
+            except Exception:  # A missing transport, timeout or malformed verdict never approves the lead's claim.
+                result = {}
+        with a._cancel_lock:
+            a._check_cancel()
+            saved = a.read_goal()
+            fresh = (saved.get("worker_scope"), saved.get("evidence_scope"), saved.get("objective"),
+                     saved.get("criteria", "")) == original and saved.get("status") == "checking"
+            if not fresh:
+                self.superseded = True
+                raise ValueError("Goal changed during review.")
+            cited = set(result.get("receipts", []))
+            passed = goal_policy.review_pass(fresh, result.get("verdict") == "pass",
+                                             bool(cited) and cited <= set(packet["observations"]),
+                                             budget and not bool(self.token_limit() or a._budget_stop()))
+            status = "complete" if passed else "pending_review"
+            why = result.get("reason", "Review unavailable; completion was not verified.")
+            if not budget or self.token_limit() or a._budget_stop():
+                why = "Review budget exhausted."
+            elif not passed and result.get("verdict") == "pass":
+                why = "Review did not cite matching runtime receipts."
+            hint = result.get("suggestion", "") if passed or result.get("verdict") == "pending" else ""
+            self.outcome = status, why
+            self.state.update(status=status, reason=why, review_hint=hint)
+            a.save_goal(self.snapshot())
+        return json.dumps({"status": status, "reason": why}, ensure_ascii=False)
 
     def continue_work(self) -> None:
         self.goal_turn += 1

@@ -15,6 +15,9 @@ from repl_driver import Driver, wait_until
 from test_server import Client
 
 
+pytestmark = pytest.mark.usefixtures("scripted_goal_reviewer")
+
+
 def complete(n=1):
     return call("update_goal", n, status="complete", reason="All tests passed.")
 
@@ -289,7 +292,7 @@ def test_web_lists_and_runs_goal_but_never_expands_a_macro_into_one(web_goal, is
     assert command("/goal verify")["result"] == "started"
     wait_until(lambda: not c.busy, what="web goal")
     assert "Goal complete" in command("/goal")["note"]
-    assert [e["status"] for e in control.history(c.dir) if e["type"] == "goal"] == ["active", "complete"]
+    assert [e["status"] for e in control.history(c.dir) if e["type"] == "goal"] == ["active", "checking", "complete"]
     assert command("/goal clear")["result"] == "notice"
     assert command("/other")["result"] == "started"
     wait_until(lambda: not c.busy)
@@ -395,8 +398,8 @@ def test_goal_clock_counts_only_active_work(tmp_path, srv, monkeypatch):
 def test_no_extra_report_when_complete_at_budget(tmp_path, srv):
     a = start(tmp_path, srv)
     srv.script = [[complete()]]
-    assert a.submit("/goal --steps 1 work", goal="--steps 1 work") == ("replied", "All tests passed.")
-    assert a.read_goal()["status"] == "complete" and len(srv.requests) == 1
+    assert a.submit("/goal --steps 1 work", goal="--steps 1 work")[0] == "stopped_goal_review"
+    assert a.read_goal()["status"] == "pending_review" and len(srv.requests) == 1
 
 
 def create(n=1, **kwargs):
@@ -477,7 +480,7 @@ def test_web_derives_only_for_direct_messages_and_pauses_before_spending_more(we
     ordinary = {"bash", "request_user_input", "get_goal", "update_goal"}
     deriving = ordinary | {"create_goal"}
     assert [{t["name"] for t in r["tools"]} for r in srv.requests[1:]] == [deriving, deriving, ordinary]
-    assert c.agent.read_goal()["status"] == "complete" and c.agent.read_goal()["steps"] == 3
+    assert c.agent.read_goal()["status"] == "pending_review" and c.agent.read_goal()["steps"] == 3
 
 
 def test_headless_worker_brief_cannot_authorize_a_goal(tmp_path, srv):

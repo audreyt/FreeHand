@@ -359,7 +359,7 @@ class Controller:
         except (OSError, ValueError):
             marker = {}
         self.suggestion_turn = (marker.get("turn_id") if isinstance(marker, dict)
-                                and marker.get("outcome") in ("replied", "done") else None)
+                                and marker.get("outcome") in ("replied", "done", "stopped_goal_review") else None)
         if self.suggestion_turn and not suggestions.matches(self.agent, self.suggestion_turn):
             self.suggestion_turn = None
         threading.Thread(target=self.watch, name="freehand-watch", daemon=True).start()
@@ -388,7 +388,7 @@ class Controller:
     def emit(self, event: dict[str, Any]) -> None:
         if event.get("type") == "turn_end":
             self.suggestion_turn = (suggestions.turn_id(self.agent)
-                                    if event.get("status") in ("replied", "done") else None)
+                                    if event.get("status") in ("replied", "done", "stopped_goal_review") else None)
             try:
                 session._atomic_write_json(self.dir / ".state" / "workbench.json",
                                            {"outcome": event.get("status"), "time": time.time(),
@@ -596,6 +596,9 @@ class Controller:
                 return {"turn": turn, "status": "disabled", "text": ""}
             if not suggestions.matches(self.agent, turn) or self.locked_elsewhere():
                 return {"turn": turn, "status": "stale", "text": ""}
+            combined = suggestions.reviewed(self.agent, turn)
+            if combined is not None:
+                return combined
             return self.suggestions.request(turn, self.agent)
 
     def publish_suggestion(self, result: dict[str, Any]) -> None:
